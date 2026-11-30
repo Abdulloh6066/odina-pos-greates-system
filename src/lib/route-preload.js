@@ -3,7 +3,7 @@ import { canAccess } from './pos.js';
 // Share the exact same lazy loaders between React routes and navigation preloading.
 // Preloading downloads code only: it never fetches or modifies business records.
 export const PAGE_LOADERS = {
-  blankform: () => import('@/pages/BlankProductForm'),
+  blankform: () => import('@/pages/KassaStock'),
   admin: () => import('@/pages/AdminPanel'),
   dashboard: () => import('@/pages/Dashboard'),
   pos: () => import('@/pages/POS'),

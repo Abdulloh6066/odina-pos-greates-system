@@ -28,7 +28,7 @@ export const ROLE_HOME = {
 };
 
 export const MENU_ITEMS = [
-  { key: 'blankform', label: 'Mahsulot blankasi', path: '/product-form', icon: 'ClipboardList' },
+  { key: 'blankform', label: 'Do‘kon qoldig‘i', path: '/product-form', icon: 'Warehouse' },
   { key: 'admin', label: 'Admin panel', path: '/admin', icon: 'ShieldCheck' },
   { key: 'dashboard', label: 'Bosh sahifa', path: '/', icon: 'LayoutDashboard' },
   { key: 'wholesale', label: 'Mahsulotlar', path: '/wholesale-products', icon: 'ShoppingCart' },
