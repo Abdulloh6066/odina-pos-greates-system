@@ -4,7 +4,7 @@ import { base44 } from '@/api/base44Client';
 import { loadOperationalSettings } from '@/lib/operational-config';
 import { odinaAlert, odinaConfirm } from '@/lib/odina-dialog';
 import { orderRequestScope, readOrderRequest, retainOrderRequest, clearOrderRequest } from '@/lib/order-request-retry';
-import { AlertTriangle, Clock, Building2, Banknote, RefreshCw, Armchair, ArrowLeft, CheckCircle2, X, ReceiptText, UtensilsCrossed, Monitor, ListOrdered } from 'lucide-react';
+import { AlertTriangle, Clock, Building2, Banknote, RefreshCw, Armchair, ArrowLeft, CheckCircle2, X, ReceiptText, UtensilsCrossed, Monitor, ListOrdered, PackageX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { toast } from '@/components/ui/use-toast';
@@ -25,6 +25,7 @@ import { createCheckoutTimingEventId, reportCheckoutTiming, flushCheckoutTimings
 import useStableEvent from '@/hooks/use-stable-event';
 import { mergePosStockEvent } from '@/lib/pos-stock-events';
 import ProductOrderDialog from '@/components/pos/ProductOrderDialog';
+import KassaWasteDialog from '@/components/pos/KassaWasteDialog';
 import usePosProductOrder from '@/hooks/usePosProductOrder';
 import { preloadPosThumbnails } from '@/lib/pos-thumbnail-preload';
 import Cart, { DiscountRow, RoundingRow } from '@/components/pos/Cart';
@@ -100,6 +101,8 @@ export default function POS() {
   const [shops, setShops] = useState([]);
   const [shift, setShift] = useState(null);
   const catalogShopId = shopScope ? scopedShopId : shift?.shop_id || user?.shop_id;
+  const wasteShopId = catalogShopId || '';
+  const canWriteWaste = ['admin', 'manager', 'cashier'].includes(user?.role || user?.data?.role || '');
   const scopedShop = shopScope?.shops?.find((row) => row.id === scopedShopId);
   const posScopeReadOnly = Boolean(shopScope && (!shopScope.ready || !scopedShopId
     || !scopedShop || scopedShop.location_type === 'production' || scopedShop.allows_pos === false
@@ -134,6 +137,7 @@ export default function POS() {
   const checkoutCancelledRef = useRef(false);
   const checkoutReadyRef = useRef(false);
   const [salesHistoryOpen, setSalesHistoryOpen] = useState(false);
+  const [wasteDialogOpen, setWasteDialogOpen] = useState(false);
   const [checkoutTimingHistoryOpen, setCheckoutTimingHistoryOpen] = useState(false);
   const [paying, setPaying] = useState(false);
   const { timing: lastCheckoutTiming, recordTiming: recordCheckoutTiming } = useCheckoutTiming(user?.id, shift?.shop_id, shift?.id);
@@ -2086,6 +2090,13 @@ export default function POS() {
           className="inline-flex h-10 w-10 shrink-0 rounded-xl px-0 font-semibold touch-manipulation">
           <ReceiptText className="h-4 w-4" />
         </Button>
+        {canWriteWaste && <Button type="button" variant="outline" size="sm" onClick={() => setWasteDialogOpen(true)}
+          aria-label="Chiqit kiritish" title="Chiqit kiritish — buzilgan mahsulotni qoldiqdan chiqarish"
+          disabled={posScopeReadOnly || catalogOffline || !wasteShopId}
+          className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl px-2.5 font-semibold touch-manipulation">
+          <PackageX className="h-4 w-4" />
+          <span className="hidden xl:inline text-xs">Chiqit kiritish</span>
+        </Button>}
         {shift ? (
           <>
 
@@ -2453,6 +2464,13 @@ export default function POS() {
         onConfirm={(pin) => validateDiscount(pendingDiscountCode, pin)}
         loading={discountLoading}
       />
+      {wasteDialogOpen && <KassaWasteDialog
+        open
+        shopId={wasteShopId}
+        onClose={() => setWasteDialogOpen(false)}
+        onSaved={async () => { setWasteDialogOpen(false); await loadAll({ showLoading: false }).catch(() => {}); }}
+        onUpdated={() => { void loadAll({ showLoading: false }).catch(() => {}); }}
+      />}
       <CashWithdrawalDialog
         open={cashWithdrawalOpen}
         shift={shift}
