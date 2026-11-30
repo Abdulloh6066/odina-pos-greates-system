@@ -5,9 +5,9 @@ import { RefreshCw } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
 import { Button } from '@/components/ui/button';
 import OdinaSelect from '@/components/ui/odina-select';
+import KassaStockPrint from '@/components/pos/KassaStockPrint';
 import { assignedStockShop, loadAllInventoryItems, loadCakeBalancesWithServer } from '@/lib/cake-stock-shelf';
-import { groupShopStock } from '@/lib/kassa-stock';
-import { formatInventoryQuantity } from '@/lib/stock-quantity';
+import { groupShopStock, stockBalanceLabel } from '@/lib/kassa-stock';
 
 export default function KassaStock() {
   const { user, adminShopScope } = useOutletContext();
@@ -18,12 +18,12 @@ export default function KassaStock() {
     <header><h1 className="text-2xl font-semibold">Do‘kon qoldig‘i</h1>
       {shopId && shopName && <p className="text-sm text-muted-foreground">{shopName}</p>}
     </header>
-    {shopId ? <ShopStock key={shopId} shopId={shopId} user={user} /> :
+    {shopId ? <ShopStock key={shopId} shopId={shopId} shopName={shopName} user={user} /> :
       <p role="status">{isAdmin ? 'Qoldiqni ko‘rish uchun yuqoridan bitta do‘konni tanlang.' : 'Hisobingizga do‘kon biriktirilmagan.'}</p>}
   </section>;
 }
 
-function ShopStock({ shopId, user }) {
+function ShopStock({ shopId, shopName, user }) {
   const [selected, setSelected] = useState('all');
   const scope = [user.id, user.role, shopId];
   const catalog = useQuery({
@@ -63,6 +63,9 @@ function ShopStock({ shopId, user }) {
       </div>
       <Button variant="outline" className="min-h-11" disabled={catalog.isFetching || balances.isFetching}
         onClick={() => { void catalog.refetch(); void refreshBalances(); }}><RefreshCw aria-hidden="true" />Yangilash</Button>
+      <KassaStockPrint shopName={shopName || balances.data?.find(row => row.location_name)?.location_name || shopId}
+        categoryName={groups.find(group => group.id === category)?.name || 'Barchasi'}
+        groups={visible} disabled={hasError || !visible.length} />
     </div>
     {hasError ? <p role="alert" className="text-destructive">Qoldiqlarni yuklab bo‘lmadi. Qayta yangilang.</p> :
       !catalog.data || !balances.data ? <p role="status">Qoldiqlar yuklanmoqda…</p> :
@@ -72,8 +75,7 @@ function ShopStock({ shopId, user }) {
         <ul className="divide-y">{group.items.map(item => <li key={item.id} className="flex items-center justify-between gap-4 px-4 py-3">
           <span className="min-w-0 break-words">{item.name}</span>
           <span className={'shrink-0 text-right font-medium tabular-nums ' + (item.invalid || item.quantity < 0 ? 'text-destructive' : '')}>
-            {item.invalid ? 'Qoldiqni tekshiring' : item.quantity == null ? 'Sanoq kiritilmagan' :
-              formatInventoryQuantity(item.quantity) + ' ' + (item.unit === 'piece' ? 'dona' : item.unit === 'sheet' ? 'list' : item.unit)}
+            {stockBalanceLabel(item)}
           </span>
         </li>)}</ul>
       </section>)}

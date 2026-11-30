@@ -1,5 +1,13 @@
 import { allStockProducts } from './cake-stock-shelf.js';
 import { categoryForShop } from './shop-category.js';
+import { formatInventoryQuantity } from './stock-quantity.js';
+
+export function stockBalanceLabel(item) {
+  if (item.invalid) return 'Qoldiqni tekshiring';
+  if (item.quantity == null) return 'Sanoq kiritilmagan';
+  const unit = { piece: 'dona', sheet: 'list' }[item.unit] || item.unit;
+  return formatInventoryQuantity(item.quantity) + ' ' + unit;
+}
 
 // Keep every recorded balance at this location, even if its product was later retired.
 // Also list stock-tracked catalog items that still await their first count.
