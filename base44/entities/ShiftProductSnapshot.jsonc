@@ -1,5 +1,11 @@
 {
   "properties": {
+    "category_id_snapshot": {
+      "type": "string"
+    },
+    "category_name_snapshot": {
+      "type": "string"
+    },
     "cashier_id": {
       "type": "string"
     },
@@ -69,7 +75,8 @@
     "unit": {
       "default": "piece",
       "enum": [
-        "piece"
+        "piece",
+        "sheet"
       ],
       "type": "string"
     },

@@ -34,6 +34,7 @@ import TakeawayCancelAction from '@/components/pos/TakeawayCancelAction';
 import SalesHistory from '@/pages/SalesHistory';
 import Receipt from '@/components/pos/Receipt';
 import ShiftReport from '@/components/pos/ShiftReport';
+import ShiftStockPrintDialog from '@/components/pos/ShiftStockPrintDialog';
 import StaffOrderTicketModal from '@/components/tables/StaffOrderTicketModal';
 import { isStaffTicketEnabled } from '@/lib/staff-order-ticket';
 import PosTablePicker from '@/components/tables/PosTablePicker';
@@ -179,6 +180,7 @@ export default function POS() {
   const [checkoutRetryPending, setCheckoutRetryPending] = useState(false);
   const [receiptPrintSale, setReceiptPrintSale] = useState(null);
   const [shiftReport, setShiftReport] = useState(null);
+  const [closedStock, setClosedStock] = useState(null);
   const [staffTicket, setStaffTicket] = useState(null);
   const [takeawayOrder, setTakeawayOrder] = useState(null);
   const [takeawaySaving, setTakeawaySaving] = useState(false);
@@ -1948,6 +1950,7 @@ export default function POS() {
       const payload = result?.data || result;
       if (!payload?.shift) throw new Error(payload?.error || 'Smenani yopib bo‘lmadi.');
       setShiftReport(payload.shift);
+      setClosedStock({ shift: payload.shift, rows: payload.stock_report?.complete === false ? null : payload.stock_report?.rows });
       saveShiftRestart(user, null);
       shiftMutationRef.current++;
       setShift(null);
@@ -2445,6 +2448,8 @@ export default function POS() {
       <CheckoutTimingHistory key={user?.id || 'signed-out'} open={checkoutTimingHistoryOpen} onOpenChange={setCheckoutTimingHistoryOpen}
         userRole={user?.role} shops={shops} adminShopScope={shopScope} />
       <ShiftReport shift={shiftReport} onAfterPrint={() => setShiftReport(null)} />
+      {closedStock && !shiftReport && <ShiftStockPrintDialog shift={closedStock.shift} rows={closedStock.rows}
+        products={products} categories={categories} onClose={() => setClosedStock(null)} />}
       <Receipt
         sale={receiptPrintSale}
         settings={settings}

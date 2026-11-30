@@ -12,7 +12,7 @@ const specs = [
   ['saleItems', 'SaleItem', ITEM_FIELDS],
   ['movements', 'CashMovement', ['id', 'amount', 'created_at', 'created_date', 'employee_name', 'expense_category', 'reason', 'recipient_name_snapshot']],
   ['refunds', 'Refund', ['id', 'amount', 'created_at', 'created_date', 'reason', 'refund_number', 'sale_number']],
-  ['stockSnapshots', 'ShiftProductSnapshot', ['id', 'product_id', 'product_name_snapshot', 'opening_quantity', 'received_quantity', 'sold_quantity', 'waste_quantity', 'expected_quantity', 'returned_quantity', 'other_change_quantity']],
+  ['stockSnapshots', 'ShiftProductSnapshot', ['id', 'shift_id', 'shop_id', 'product_id', 'product_name_snapshot', 'category_id_snapshot', 'category_name_snapshot', 'unit', 'opening_quantity', 'received_quantity', 'sold_quantity', 'waste_quantity', 'expected_quantity', 'returned_quantity', 'other_change_quantity']],
 ] as const;
 const saleProjection = (row: any) => ({ ...pick(row, SALE_FIELDS),
   items: Array.isArray(row.items) ? row.items.map((item: any) => pick(item, ITEM_FIELDS)) : [],

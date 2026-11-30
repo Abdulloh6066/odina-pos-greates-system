@@ -23,13 +23,20 @@
     "product_name_snapshot": {
       "type": "string"
     },
+    "category_id_snapshot": {
+      "type": "string"
+    },
+    "category_name_snapshot": {
+      "type": "string"
+    },
     "image_url_snapshot": {
       "type": "string"
     },
     "unit": {
       "type": "string",
       "enum": [
-        "piece"
+        "piece",
+        "sheet"
       ],
       "default": "piece"
     },

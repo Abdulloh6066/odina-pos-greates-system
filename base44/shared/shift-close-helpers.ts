@@ -1,5 +1,6 @@
 import { creditShiftBudget, reverseShiftBudget } from "./shift-settlement-recovery.ts";
 import { serviceTicketVersion, serviceTicketVersionQuery } from "./service-ticket-cycle.ts";
+import { categoryForShop } from "./shop-category.js";
 export { finishServiceTicketCycleIfLastShift } from "./service-ticket-cycle.ts";
 // Shared helpers for shift-closing logic. Pure module: no SDK import, no Deno.serve.
 // Both complete-sale and shift-close-v2 import from here to avoid duplication.
@@ -84,7 +85,7 @@ export async function buildShiftStockReport(service: any, shift: any, generatedA
     throw httpError("Smenaning boshlanish vaqti yoki do‘koni topilmadi.", 409);
   }
 
-  const [stocks, movements, products] = await Promise.all([
+  const [stocks, movements] = await Promise.all([
     service.entities.ProductStock.filter(
       { location_id: shift.shop_id },
       "product_name",
@@ -99,28 +100,50 @@ export async function buildShiftStockReport(service: any, shift: any, generatedA
       "created_at",
       SHIFT_STOCK_ROW_LIMIT,
     ),
-    service.entities.Product.list("name", SHIFT_STOCK_ROW_LIMIT),
   ]);
 
   if ((stocks || []).length >= SHIFT_STOCK_ROW_LIMIT || (movements || []).length >= SHIFT_STOCK_ROW_LIMIT) {
     throw httpError("Bu smenada mahsulot harakatlari juda ko‘p. Hisobotni administrator tekshirishi kerak.", 409);
   }
 
-  const productById = new Map((products || []).map((product: any) => [String(product.id), product]));
+  const ids = [...new Set([...(stocks || []).map((row: any) => row.product_id),
+    ...(movements || []).map((row: any) => row.item_id)].filter(Boolean))];
+  const readById = async (entity: any, keys: any[]) => {
+    const records = [];
+    for (let i = 0; i < keys.length; i += 100) {
+      records.push(...await entity.filter({ id: { $in: keys.slice(i, i + 100) } }, "id", 100));
+    }
+    return records;
+  };
+  const products = await readById(service.entities.Product, ids);
+  const productById = new Map(products.map((product: any) => [String(product.id), product]));
+  const categoryIds = [...new Set(products.map((product) => categoryForShop(product, shift.shop_id)).filter(Boolean))];
+  const categories = await readById(service.entities.Category, categoryIds).catch(() => []);
+  const categoryNames = new Map(categories.map((category: any) => [category.id, category.name]));
   const rowsByProduct = new Map<string, any>();
   const stockIds = new Set<string>();
 
-  const ensureRow = (productIdValue: unknown, fallbackName = "Noma’lum mahsulot") => {
+  const ensureRow = (productIdValue: unknown, fallbackName: string, recordedUnit: string) => {
     const productId = String(productIdValue || "");
     if (!productId) return null;
     const product: any = productById.get(productId) || {};
     if (product.track_stock === false) return null;
+    const existing = rowsByProduct.get(productId);
+    const unit = recordedUnit || existing?.unit || "piece";
+    if (!["piece", "sheet"].includes(unit) || (existing && existing.unit !== unit)) {
+      throw httpError(`${product.name || fallbackName || productId} uchun qoldiq birliklari mos kelmadi.`, 409);
+    }
     if (!rowsByProduct.has(productId)) {
+      const categoryId = categoryForShop(product, shift.shop_id) || "";
       rowsByProduct.set(productId, {
         product_id: productId,
         product_name_snapshot: String(product.name || fallbackName || "Noma’lum mahsulot"),
+        category_id_snapshot: categoryId,
+        category_name_snapshot: categoryNames.get(categoryId)
+          || (categoryId === (product.category_id || "") && product.category_name)
+          || (categoryId ? "Nomsiz kategoriya" : "Kategoriyasiz"),
         image_url_snapshot: String(product.image_url || ""),
-        unit: "piece",
+        unit,
         current_quantity: 0,
         total_change: 0,
         received_quantity: 0,
@@ -145,22 +168,16 @@ export async function buildShiftStockReport(service: any, shift: any, generatedA
       throw httpError(`${stock?.product_name || "Mahsulot"} uchun takroriy do‘kon qoldig‘i topildi.`, 409);
     }
     stockIds.add(productId);
-    const row = ensureRow(productId, stock?.product_name);
+    const row = ensureRow(productId, stock?.product_name, stock?.unit);
     if (!row) continue;
-    if (stock?.unit && stock.unit !== "piece") {
-      throw httpError(`${row.product_name_snapshot} do‘kon qoldig‘i dona formatida emas.`, 409);
-    }
     row.current_quantity = stockNumber(stock?.quantity);
   }
 
   for (const movement of movements || []) {
     const movementMs = stockMovementTime(movement);
     if (!Number.isFinite(movementMs) || movementMs < openedMs || movementMs > generatedMs) continue;
-    const row = ensureRow(movement?.item_id, movement?.item_name);
+    const row = ensureRow(movement?.item_id, movement?.item_name, movement?.unit);
     if (!row) continue;
-    if (movement?.unit && movement.unit !== "piece") {
-      throw httpError(`${row.product_name_snapshot} harakati dona formatida emas.`, 409);
-    }
 
     const change = stockNumber(movement?.quantity_change);
     row.total_change = stockNumber(row.total_change + change);
@@ -195,8 +212,10 @@ export async function buildShiftStockReport(service: any, shift: any, generatedA
     return {
       product_id: row.product_id,
       product_name_snapshot: row.product_name_snapshot,
+      category_id_snapshot: row.category_id_snapshot,
+      category_name_snapshot: row.category_name_snapshot,
       image_url_snapshot: row.image_url_snapshot,
-      unit: "piece",
+      unit: row.unit,
       opening_quantity: openingQuantity,
       received_quantity: row.received_quantity,
       sold_quantity: row.sold_quantity,

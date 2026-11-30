@@ -9,6 +9,33 @@ export function stockBalanceLabel(item) {
   return formatInventoryQuantity(item.quantity) + ' ' + unit;
 }
 
+// Print saved balances only. Old closures may have quantities but no saved category.
+export function groupClosingStock(shift, rows, products = [], categories = []) {
+  if (!shift?.id || !shift.shop_id || !Array.isArray(rows) || shift.stock_count_completed === false
+    || (shift.stock_snapshot_count != null && Number(shift.stock_snapshot_count) !== rows.length)) return null;
+  const byProduct = new Map(products.map(product => [product.id, product]));
+  const names = new Map(categories.map(category => [category.id, category.name]));
+  const groups = new Map();
+  const seen = new Set();
+  for (const row of rows) {
+    if (!row || row.shift_id !== shift.id || row.shop_id !== shift.shop_id || !row.product_id || seen.has(row.product_id)
+      || row.expected_quantity == null || row.expected_quantity === '' || !Number.isFinite(Number(row.expected_quantity))) return null;
+    seen.add(row.product_id);
+    const product = byProduct.get(row.product_id);
+    const categoryId = row.category_id_snapshot ?? categoryForShop(product, shift.shop_id);
+    const name = row.category_name_snapshot || names.get(categoryId)
+      || (categoryId === product?.category_id && product?.category_name)
+      || (product ? 'Kategoriyasiz' : 'Kategoriya saqlanmagan');
+    const id = categoryId || name;
+    if (!groups.has(id)) groups.set(id, { id, name, items: [] });
+    groups.get(id).items.push({ id: row.product_id, name: row.product_name_snapshot || row.product_id,
+      quantity: Number(row.expected_quantity), unit: row.unit || 'piece' });
+  }
+  const byName = (a, b) => a.name.localeCompare(b.name, 'uz', { numeric: true });
+  for (const group of groups.values()) group.items.sort(byName);
+  return [...groups.values()].sort(byName);
+}
+
 // Keep every recorded balance at this location, even if its product was later retired.
 // Also list stock-tracked catalog items that still await their first count.
 export function groupShopStock(products, categories, balances, shopId) {

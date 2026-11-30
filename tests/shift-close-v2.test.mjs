@@ -115,6 +115,32 @@ test('runtime_status reports the new backend version', async () => {
   assert.equal(response.data.runtime_version, 'shift-close-v2-2026-09-15-telegram');
 });
 
+test('closing stock captures store-specific categories, sheet units and only this store’s balances', async () => {
+  const { db } = zeroSaleFixture();
+  db.Category = [{ id: 'cakes', name: 'Tortlar' }, { id: 'bakery', name: 'Pishiriqlar' }];
+  Object.assign(db.Product[0], { category_id: 'cakes', shop_category_ids: { shop: 'bakery' } });
+  db.Product.push({ id: 'sheet', name: 'Korj', category_id: 'cakes', track_stock: true });
+  db.ProductStock.push(
+    { id: 'sheet-stock', location_id: 'shop', product_id: 'sheet', product_name: 'Korj', unit: 'sheet', quantity: 2.5 },
+    { id: 'elsewhere', location_id: 'other', product_id: 'sheet', unit: 'sheet', quantity: 99 },
+  );
+  const call = loadHandler(sharedDbHarness(db));
+  const response = await call(closeBody());
+  assert.equal(response.status, 200);
+  assert.equal(response.data.shift.stock_count_completed, true);
+  assert.equal(db.ShiftProductSnapshot.length, 2);
+  const cake = db.ShiftProductSnapshot.find(row => row.product_id === 'meselka123');
+  assert.deepEqual([cake.category_id_snapshot, cake.category_name_snapshot], ['bakery', 'Pishiriqlar']);
+  const sheet = db.ShiftProductSnapshot.find(row => row.product_id === 'sheet');
+  assert.deepEqual([sheet.category_name_snapshot, sheet.expected_quantity, sheet.unit], ['Tortlar', 2.5, 'sheet']);
+  db.Category[1].name = 'Renamed';
+  db.ProductStock[0].quantity = 0;
+  const replay = await call(closeBody());
+  const saved = replay.data.stock_report.rows.find(row => row.product_id === cake.product_id);
+  assert.deepEqual([saved.category_name_snapshot, saved.expected_quantity], ['Pishiriqlar', 6]);
+  assert.equal(db.ShiftProductSnapshot.length, 2);
+});
+
 test('snapshot is immutable — later stock change does not alter the saved row', async () => {
   const f = zeroSaleFixture();
   const client = sharedDbHarness(f.db);

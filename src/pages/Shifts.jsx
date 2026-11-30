@@ -18,6 +18,8 @@ import {
 import { formatUZS, formatNum, saleOccurredAt } from "@/lib/pos";
 import { formatUzbekistan, formatUzbekistanDateTime } from "@/lib/uzbekistan-time";
 import PageHeader from "@/components/PageHeader";
+import ShiftStockPrintDialog from "@/components/pos/ShiftStockPrintDialog";
+import { stockBalanceLabel } from "@/lib/kassa-stock";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -553,6 +555,8 @@ function ShiftDetailDialog({ shift, detail, loading, error, onClose }) {
 
             {shift.status === "closed" && (
               <StockSnapshotSection
+                key={shift.id}
+                shift={shift}
                 snapshots={detail.stockSnapshots}
                 recorded={shift.stock_count_completed === true}
               />
@@ -717,15 +721,25 @@ function ShiftDetailDialog({ shift, detail, loading, error, onClose }) {
   );
 }
 
-function StockSnapshotSection({ snapshots, recorded }) {
+function StockSnapshotSection({ shift, snapshots, recorded }) {
+  const [printOpen, setPrintOpen] = useState(false);
   const rows = snapshots || [];
-  const openingTotal = rows.reduce((sum, row) => sum + Number(row.opening_quantity || 0), 0);
-  const receivedTotal = rows.reduce((sum, row) => sum + Number(row.received_quantity || 0), 0);
-  const remainingTotal = rows.reduce((sum, row) => sum + Number(row.expected_quantity || 0), 0);
+  const total = field => {
+    const quantities = new Map();
+    for (const row of rows) {
+      const unit = row.unit || 'piece';
+      quantities.set(unit, (quantities.get(unit) || 0) + Number(row[field] || 0));
+    }
+    return [...quantities].map(([unit, quantity]) => stockBalanceLabel({ unit, quantity })).join(' + ');
+  };
 
   return (
     <section>
       <SectionTitle icon={PackageCheck} title={"Yopilishdagi tizim qoldig‘i · " + formatNum(rows.length) + " tur"} />
+      {rows.length > 0 && <Button type="button" variant="outline" className="mb-3 min-h-11" onClick={() => setPrintOpen(true)}>
+        Qoldiqni chop etish
+      </Button>}
+      {printOpen && <ShiftStockPrintDialog shift={shift} rows={rows} reprint onClose={() => setPrintOpen(false)} />}
 
       {rows.length === 0 ? (
         <EmptyText
@@ -739,9 +753,9 @@ function StockSnapshotSection({ snapshots, recorded }) {
             Bu miqdorlar kassir tomonidan sanalmagan — tizim smena yopilgan paytda ularni avtomatik saqlagan.
           </p>
           <div className="grid grid-cols-3 gap-2 text-xs">
-            <Cell label="Smena boshida" value={formatNum(openingTotal)} bold />
-            <Cell label="Transfer keldi" value={formatNum(receivedTotal)} bold />
-            <Cell label="Yopilganda qoldi" value={formatNum(remainingTotal)} bold />
+            <Cell label="Smena boshida" value={total('opening_quantity')} bold />
+            <Cell label="Transfer keldi" value={total('received_quantity')} bold />
+            <Cell label="Yopilganda qoldi" value={total('expected_quantity')} bold />
           </div>
 
           <div className="hidden sm:block rounded-2xl border border-border overflow-x-auto">
@@ -771,7 +785,7 @@ function StockSnapshotSection({ snapshots, recorded }) {
                     <td className="text-right px-2 py-3 text-emerald-700">+{formatNum(row.received_quantity)}</td>
                     <td className="text-right px-2 py-3">{formatNum(row.sold_quantity)}</td>
                     <td className="text-right px-2 py-3 text-amber-700">{formatNum(row.waste_quantity)}</td>
-                    <td className="text-right px-3 py-3 font-bold">{formatNum(row.expected_quantity)}</td>
+                    <td className="text-right px-3 py-3 font-bold">{stockBalanceLabel({ quantity: row.expected_quantity, unit: row.unit || 'piece' })}</td>
                   </tr>
                 ))}
               </tbody>
@@ -792,7 +806,7 @@ function StockSnapshotSection({ snapshots, recorded }) {
                   </div>
                   <div className="text-right shrink-0">
                     <p className="text-xs text-muted-foreground">Yopilganda qoldi</p>
-                    <p className="font-bold">{formatNum(row.expected_quantity)} dona</p>
+                    <p className="font-bold">{stockBalanceLabel({ quantity: row.expected_quantity, unit: row.unit || 'piece' })}</p>
                   </div>
                 </div>
               </div>
