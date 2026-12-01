@@ -31,6 +31,7 @@ import { preloadPosThumbnails } from '@/lib/pos-thumbnail-preload';
 import Cart, { DiscountRow, RoundingRow } from '@/components/pos/Cart';
 import PaymentModal from '@/components/pos/PaymentModal';
 import QarzRepaymentDialog from '@/components/pos/QarzRepaymentDialog';
+import CustomerLookup from '@/components/customers/CustomerLookup';
 import TakeawayCancelAction from '@/components/pos/TakeawayCancelAction';
 import SalesHistory from '@/pages/SalesHistory';
 import Receipt from '@/components/pos/Receipt';
@@ -65,6 +66,12 @@ import {
 // Temporary business choice: sell through without the negative-stock confirmation.
 // Set to true when the owner wants the warning restored.
 const SHOW_NEGATIVE_STOCK_CONFIRMATION = false;
+
+function QarzCustomerField({ onMatch, disabled }) {
+  const [phone, setPhone] = useState('');
+  return <CustomerLookup phone={phone} disabled={disabled}
+    onPhoneChange={(value) => { setPhone(value); onMatch(null); }} onMatch={onMatch} />;
+}
 
 export default function POS() {
   const { user, sidebarCollapsed, screenMode, posCompact, togglePosCompact, adminShopScope } = useOutletContext();
@@ -2439,6 +2446,7 @@ export default function POS() {
         onConfirm={completeSale}
         loading={paying}
         offline={checkoutOffline || (!isOnline && !selectedTable && !takeawayOrder)}
+        renderQarzCustomer={(onMatch, disabled) => <QarzCustomerField onMatch={onMatch} disabled={disabled} />}
         allowQarz={isOnline && !checkoutOffline && !selectedTable && !takeawayOrder
           && (scopedShop?.qarz_enabled === true || shops.find(shop => shop.id === shift?.shop_id)?.qarz_enabled === true)}
         fullDiscount={discountPct === 100 && subtotal > 0 && total === 0}
