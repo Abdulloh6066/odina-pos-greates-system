@@ -3,7 +3,8 @@ function pendingFinancialCloseGuard(shift) {
   const predicate2 = {};
   for (const [field, stateField, finished] of [
     ["supplier_payment_operations_json", "status", ["completed", "reversed"]],
-    ["order_payment_operations_json", "state", ["applied"]]
+    ["order_payment_operations_json", "state", ["applied"]],
+    ["qarz_payment_journal", "status", ["completed", "rejected"]]
   ]) {
     let journal2;
     try {
