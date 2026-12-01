@@ -114,6 +114,13 @@ export default function POS() {
   const canWriteWaste = ['admin', 'manager', 'cashier'].includes(user?.role || user?.data?.role || '');
   const scopedShop = shopScope?.shops?.find((row) => row.id === scopedShopId);
   const [qarzRepaymentOpen, setQarzRepaymentOpen] = useState(false);
+  const [qarzCheckoutPending, setQarzCheckoutPending] = useState(null);
+  const [qarzRecoveryBusy, setQarzRecoveryBusy] = useState(false);
+  const qarzStorageKey = shift?.id && user?.id ? `odina:qarz-sale:${user.id}:${shift.id}` : '';
+  useEffect(() => {
+    try { setQarzCheckoutPending(qarzStorageKey ? JSON.parse(localStorage.getItem(qarzStorageKey)) : null); }
+    catch { setQarzCheckoutPending(null); }
+  }, [qarzStorageKey]);
   const posScopeReadOnly = Boolean(shopScope && (!shopScope.ready || !scopedShopId
     || !scopedShop || scopedShop.location_type === 'production' || scopedShop.allows_pos === false
     || (shift && shift.shop_id !== scopedShopId)));
@@ -1632,6 +1639,7 @@ export default function POS() {
 
   const applyCompletedSale = (payload, printReceipt) => {
     const reconciliation = reconcileCompletedSale(payload, checkoutRequestKeyRef.current);
+    if (payload?.sale?.qarz_amount_at_sale > 0) clearQarzCheckout(payload.sale.idempotency_key);
     void Promise.resolve(reconciliation).catch(() => {});
     setPayOpen(false);
     setCheckoutOffline(false);
@@ -1651,6 +1659,32 @@ export default function POS() {
     void loadWasteAlerts();
   };
 
+  const clearQarzCheckout = (key) => {
+    if (!qarzStorageKey || !key) return;
+    try {
+      const existing = JSON.parse(localStorage.getItem(qarzStorageKey));
+      if (existing?.idempotency_key === key) {
+        localStorage.removeItem(qarzStorageKey);
+        setQarzCheckoutPending(null);
+      }
+    } catch { /* A stored sale can still be checked again safely. */ }
+  };
+  const recoverQarzCheckout = async () => {
+    if (!qarzCheckoutPending || qarzRecoveryBusy || !isOnline || paying || posScopeReadOnly) return;
+    setQarzRecoveryBusy(true);
+    try {
+      const { data } = await base44.functions.invoke('complete-sale', qarzCheckoutPending);
+      if (!data?.sale?.id || data.sale.idempotency_key !== qarzCheckoutPending.idempotency_key) {
+        throw new Error('Qarz savdosi tasdiqlanmadi.');
+      }
+      clearQarzCheckout(data.sale.idempotency_key);
+      // Recovery can happen while a different cart is open. Never clear it.
+      await loadCurrentShift();
+      await odinaAlert(`Qarz savdosi tasdiqlandi: ${data.sale.sale_number}. Chek Savdolar tarixida.`);
+    } catch (error) {
+      await odinaAlert('Qarz savdosini tekshirib bo‘lmadi: ' + syncErrorMessage(error));
+    } finally { setQarzRecoveryBusy(false); }
+  };
   const completeSale = async (payments, printReceipt = true, qarzCustomer = null) => {
     if (posScopeReadOnly) return;
     if (saleSubmittingRef.current || !cart.length || stockChecking || discountLoading || !checkoutReadyRef.current) return;
@@ -1743,6 +1777,15 @@ export default function POS() {
       }
 
       try {
+        if (attempt.request.qarz_customer_id) {
+          if (!qarzStorageKey) throw new Error('Kassa smenasini yangilang.');
+          const prior = JSON.parse(localStorage.getItem(qarzStorageKey));
+          if (prior && prior.idempotency_key !== idempotencyKey) {
+            throw new Error('Oldingi Qarz savdosini tekshirib oling.');
+          }
+          localStorage.setItem(qarzStorageKey, JSON.stringify(attempt.request));
+          setQarzCheckoutPending(attempt.request);
+        }
         const serverTimingStarted = performance.now();
         const flight = attempt.flight && attempt.flight.status !== 'rejected' ? attempt.flight
           : startSaleRequest(attempt.request,
@@ -1823,6 +1866,7 @@ export default function POS() {
         checkoutAttemptRef.current = null;
         releaseSaleRequest(idempotencyKey, attempt?.flight);
       }
+      if (!uncertain && attempt?.request?.qarz_customer_id) clearQarzCheckout(attempt.key);
       setCheckoutRetryPending(uncertain);
       setPayOpen(true);
       const message = syncErrorMessage(error);
@@ -1891,6 +1935,7 @@ export default function POS() {
 
   const requestCloseShift = async () => {
     if (posScopeReadOnly) return;
+    if (qarzCheckoutPending) { await odinaAlert('Smenani yopishdan oldin saqlangan Qarz savdosini tekshiring.'); return; }
     if (offlineStorageError) {
       await odinaAlert('Qurilmadagi savdolarni tekshirib bo‘lmadi. Xotira xatosi tuzatilmaguncha smenani yopib bo‘lmaydi.');
       return;
@@ -2137,6 +2182,11 @@ export default function POS() {
         )}
       </div>
 
+      {qarzCheckoutPending && !checkoutRetryPending && <div role="status" className="mx-3 my-2 flex items-center gap-2 rounded-xl border p-2">
+        <span>Avvalgi Qarz savdosi tasdiqlanishi kerak.</span>
+        <Button type="button" variant="outline" size="sm" onClick={recoverQarzCheckout}
+          disabled={!isOnline || qarzRecoveryBusy || paying || posScopeReadOnly}>Saqlangan savdoni tekshirish</Button>
+      </div>}
       {posScopeReadOnly && <p role="status" className="mx-3 sm:mx-5 mt-3 rounded-xl border border-border bg-card px-4 py-3 text-sm">{!scopedShopId ? 'Savdo qilish uchun yuqoridan bitta do‘konni tanlang.' : scopedShop?.location_type === 'production' || scopedShop?.allows_pos === false ? 'Bu joylashuvda Kassa savdosi yoqilmagan. Ombor bo‘limidan foydalaning.' : shift && shift.shop_id !== scopedShopId ? `Sizning ochiq smenangiz ${shift.shop_name || 'boshqa do‘kon'}da. Tanlangan do‘kon katalogi faqat ko‘rish uchun. Smenangiz avtomatik almashtirilmaydi.` : 'Do‘kon ma’lumoti tekshirilmoqda.'}</p>}
       <CheckoutTimingStatus userRole={user?.role} pending={paying}
         onOpenHistory={() => setCheckoutTimingHistoryOpen(true)}
@@ -2447,7 +2497,7 @@ export default function POS() {
         loading={paying}
         offline={checkoutOffline || (!isOnline && !selectedTable && !takeawayOrder)}
         renderQarzCustomer={(onMatch, disabled) => <QarzCustomerField onMatch={onMatch} disabled={disabled} />}
-        allowQarz={isOnline && !checkoutOffline && !selectedTable && !takeawayOrder
+        allowQarz={(!qarzCheckoutPending || checkoutRetryPending) && isOnline && !checkoutOffline && !selectedTable && !takeawayOrder
           && (scopedShop?.qarz_enabled === true || shops.find(shop => shop.id === shift?.shop_id)?.qarz_enabled === true)}
         fullDiscount={discountPct === 100 && subtotal > 0 && total === 0}
       />
