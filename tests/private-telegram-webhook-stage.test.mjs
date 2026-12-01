@@ -31,7 +31,7 @@ const sales = [
 ];
 function fixture() {
   const reads=[]; const writes=[];
-  const data={Shop:shops,Sale:sales,SaleItem:[{id:'itemA',sale_id:'saleA',total_cost_at_sale:50000}],Refund:[],OrderPayment:[],CashMovement:[]};
+  const data={Shop:shops,Sale:sales,SaleItem:[{id:'itemA',sale_id:'saleA',total_cost_at_sale:50000}],Refund:[],OrderPayment:[],CashMovement:[],Shift:[]};
   const matches=(row,q)=>Object.entries(q).every(([key,val])=>val && typeof val==='object' ?
     ('$in' in val ? val.$in.includes(row[key]) : ('$gte' in val && '$lte' in val && row[key]>=val.$gte && row[key]<=val.$lte)) : row[key]===val);
   const service={entities:Object.fromEntries(Object.keys(data).map(key=>[key,{
