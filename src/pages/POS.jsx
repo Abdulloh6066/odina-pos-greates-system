@@ -30,6 +30,7 @@ import usePosProductOrder from '@/hooks/usePosProductOrder';
 import { preloadPosThumbnails } from '@/lib/pos-thumbnail-preload';
 import Cart, { DiscountRow, RoundingRow } from '@/components/pos/Cart';
 import PaymentModal from '@/components/pos/PaymentModal';
+import QarzRepaymentDialog from '@/components/pos/QarzRepaymentDialog';
 import TakeawayCancelAction from '@/components/pos/TakeawayCancelAction';
 import SalesHistory from '@/pages/SalesHistory';
 import Receipt from '@/components/pos/Receipt';
@@ -105,6 +106,7 @@ export default function POS() {
   const wasteShopId = catalogShopId || '';
   const canWriteWaste = ['admin', 'manager', 'cashier'].includes(user?.role || user?.data?.role || '');
   const scopedShop = shopScope?.shops?.find((row) => row.id === scopedShopId);
+  const [qarzRepaymentOpen, setQarzRepaymentOpen] = useState(false);
   const posScopeReadOnly = Boolean(shopScope && (!shopScope.ready || !scopedShopId
     || !scopedShop || scopedShop.location_type === 'production' || scopedShop.allows_pos === false
     || (shift && shift.shop_id !== scopedShopId)));
@@ -1642,7 +1644,7 @@ export default function POS() {
     void loadWasteAlerts();
   };
 
-  const completeSale = async (payments, printReceipt = true) => {
+  const completeSale = async (payments, printReceipt = true, qarzCustomer = null) => {
     if (posScopeReadOnly) return;
     if (saleSubmittingRef.current || !cart.length || stockChecking || discountLoading || !checkoutReadyRef.current) return;
     saleSubmittingRef.current = true;
@@ -1675,7 +1677,7 @@ export default function POS() {
       if (takeawayOrder && (takeawayDirty || takeawayOrder.state !== 'occupied')) {
         throw new Error('Buyurtmani saqlang va to‘lovni qayta oching.');
       }
-      if (!attempt && queueEligible && !discountOwnerPin && discountPct === 0) {
+      if (!attempt && !qarzCustomer && queueEligible && !discountOwnerPin && discountPct === 0) {
         pendingRecord = buildPendingSale({
           idempotencyKey,
           recordedAt,
@@ -1708,6 +1710,7 @@ export default function POS() {
           manual_discount_amount: adjustmentMode === 'manual' ? subtotal - roundingTarget : undefined,
           owner_pin: discountPct === 100 && discountOwnerPin ? discountOwnerPin : undefined,
           payments,
+          ...(qarzCustomer ? { qarz_customer_id: qarzCustomer.id } : {}),
           idempotency_key: idempotencyKey,
           recorded_at: recordedAt,
         };
@@ -2100,6 +2103,9 @@ export default function POS() {
           <PackageX className="h-4 w-4" />
           <span className="hidden xl:inline text-xs">Chiqit kiritish</span>
         </Button>}
+        {shift?.status === 'open' && (scopedShop?.qarz_enabled || shops.find(shop => shop.id === shift.shop_id)?.qarz_enabled) && (
+          <Button variant="outline" size="sm" disabled={posScopeReadOnly || !isOnline} onClick={() => setQarzRepaymentOpen(true)}>Qarz to‘lash</Button>
+        )}
         {shift ? (
           <>
 
@@ -2409,6 +2415,8 @@ export default function POS() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {qarzRepaymentOpen && shift && <QarzRepaymentDialog key={shift.id} shift={shift}
+        onClose={() => setQarzRepaymentOpen(false)} onPosted={(posted) => { if (posted?.id === shift.id) setShift(posted); }} />}
       <PaymentModal
         open={payOpen && cart.length > 0 && !paying}
         total={total}
@@ -2431,6 +2439,8 @@ export default function POS() {
         onConfirm={completeSale}
         loading={paying}
         offline={checkoutOffline || (!isOnline && !selectedTable && !takeawayOrder)}
+        allowQarz={isOnline && !checkoutOffline && !selectedTable && !takeawayOrder
+          && (scopedShop?.qarz_enabled === true || shops.find(shop => shop.id === shift?.shop_id)?.qarz_enabled === true)}
         fullDiscount={discountPct === 100 && subtotal > 0 && total === 0}
       />
       <Dialog open={salesHistoryOpen} onOpenChange={setSalesHistoryOpen}>
