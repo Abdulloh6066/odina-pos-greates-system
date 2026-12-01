@@ -3204,10 +3204,12 @@ async function entry_default(req) {
       return Response.json({ error: "To\u2018lov usuli yoki summasi noto\u2018g\u2018ri." }, { status: 400 });
     }
     const paidTotal = normalizedPayments.reduce((sum, payment) => sum + payment.amount, 0);
-    if (!qarzCustomer && paidTotal !== total) {
-      return Response.json({
-        error: `To\u2018lovlar savdo summasiga teng bo\u2018lishi kerak. Kutilgan: ${total}, kiritilgan: ${paidTotal}.`
-      }, { status: 400 });
+    if (!qarzCustomer) {
+      if (paidTotal !== total) {
+        return Response.json({
+          error: `To\u2018lovlar savdo summasiga teng bo\u2018lishi kerak. Kutilgan: ${total}, kiritilgan: ${paidTotal}.`
+        }, { status: 400 });
+      }
     }
     const receivedAt = (/* @__PURE__ */ new Date()).toISOString();
     const soldAt = idempotencyKey ? resolveSoldAt(body?.recorded_at, shift, receivedAt) : receivedAt;
