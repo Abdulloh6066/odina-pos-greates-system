@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { pendingFinancialCloseGuard } from '../base44/shared/shift-pending-financial.ts';
 
 const legacyBundle = fs.readFileSync(new URL('../base44/functions/complete-sale/entry.ts', import.meta.url), 'utf8');
-const legacyGuard = new Function(legacyBundle.slice(0, legacyBundle.indexOf('// base44/shared/user-helpers.ts')) + '\nreturn pendingFinancialCloseGuard;')();
+const legacyGuard = new Function(legacyBundle.slice(legacyBundle.indexOf('function pendingFinancialCloseGuard'), legacyBundle.indexOf('// base44/shared/user-helpers.ts')) + '\nreturn pendingFinancialCloseGuard;')();
 
 for (const guard of [pendingFinancialCloseGuard, legacyGuard]) {
   test('shift close compares the repayment journal and refuses incomplete or corrupt journals', () => {
