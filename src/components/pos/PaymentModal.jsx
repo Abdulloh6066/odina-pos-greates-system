@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useRef } from 'react';
-import CustomerLookup from '@/components/customers/CustomerLookup';
 import OdinaSelect from '@/components/ui/odina-select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -27,10 +26,9 @@ function savedReceiptPreference() {
   }
 }
 
-export default function PaymentModal({ open, total, onClose, onConfirm, loading, offline = false, fullDiscount = false, discountControls = null, discountPending = false, checking = false, isDelivery = false, attemptKey = '', retryPending = false, allowQarz = false }) {
+export default function PaymentModal({ open, total, onClose, onConfirm, loading, offline = false, fullDiscount = false, discountControls = null, discountPending = false, checking = false, isDelivery = false, attemptKey = '', retryPending = false, allowQarz = false, renderQarzCustomer }) {
   const [payments, setPayments] = useState([]);
   const [qarz, setQarz] = useState(false);
-  const [qarzPhone, setQarzPhone] = useState('');
   const [qarzCustomer, setQarzCustomer] = useState(null);
   const [error, setError] = useState('');
   const [showMethodPicker, setShowMethodPicker] = useState(false);
@@ -45,7 +43,7 @@ export default function PaymentModal({ open, total, onClose, onConfirm, loading,
   useEffect(() => {
     const before = previous.current;
     if (open && !before.open && (!attemptKey || attemptKey !== before.attemptKey)) {
-      setPayments([]); setQarz(false); setQarzPhone(''); setQarzCustomer(null);
+      setPayments([]); setQarz(false); setQarzCustomer(null);
       setError('');
       setShowMethodPicker(total > 0);
     } else if (open && total !== before.total) {
@@ -152,8 +150,7 @@ export default function PaymentModal({ open, total, onClose, onConfirm, loading,
             onClick={() => { setQarz(!qarz); setPayments([]); setError(''); setShowMethodPicker(qarz); }}>
             {qarz ? 'Qarz tanlandi (hozir 0 so‘m)' : 'Qarz'}
           </Button>
-          {qarz && <CustomerLookup phone={qarzPhone} disabled={retryPending || loading}
-            onPhoneChange={(phone) => { setQarzPhone(phone); setQarzCustomer(null); }} onMatch={setQarzCustomer} />}
+          {qarz && renderQarzCustomer?.(setQarzCustomer, retryPending || loading)}
         </div>}
         {discountControls && <div className="odina-payment-adjustments border-b border-border pb-4 mb-1">{discountControls}</div>}
 
