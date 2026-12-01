@@ -140,7 +140,7 @@ export default function PaymentModal({ open, total, onClose, onConfirm, loading,
         </DialogHeader>
 
         <div className="odina-payment-total rounded-2xl bg-primary/10 px-4 py-3 mb-4 flex items-center justify-between">
-          <span className="text-sm font-medium text-brand-ink">To‘lanadigan jami</span>
+          <span className="text-sm font-medium text-brand-ink">{qarz ? "Qarz summasi" : "To‘lanadigan jami"}</span>
           <span className="font-display text-2xl font-bold text-brand-ink">{formatUZS(total)}</span>
         </div>
 
@@ -304,7 +304,7 @@ export default function PaymentModal({ open, total, onClose, onConfirm, loading,
           >
             {loading
               ? 'Amalga oshirilmoqda…'
-              : checking ? 'Tekshirilmoqda…' : (offline ? 'Qurilmaga saqlash' : 'Yakunlash')}
+              : checking ? 'Tekshirilmoqda…' : (offline ? 'Qurilmaga saqlash' : qarz ? 'Qarzga sotish' : 'Yakunlash')}
           </Button>
         </div>
       </DialogContent>
