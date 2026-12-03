@@ -151,12 +151,6 @@ export default function PaymentModal({ open, total, onClose, onConfirm, loading,
             To‘lov summasi 0 UZS. Savdoni yakunlashdan oldin mahsulot narxini yoki savatni tekshiring.
           </div>
         )}
-
-        {offline && (
-          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 mb-3 text-sm text-amber-900">
-            Savdo avval shu qurilmaga saqlanadi, keyin serverga navbat bilan yuboriladi.
-          </div>
-        )}
         {retryPending && <p role="status" className="text-sm text-amber-900">
           Avvalgi to‘lov natijasi tekshiriladi. Mahsulot va to‘lov usullari o‘zgarmaydi; qayta pul olmang.
         </p>}
