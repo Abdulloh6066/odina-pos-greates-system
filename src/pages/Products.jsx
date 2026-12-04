@@ -21,6 +21,8 @@ import { Image } from '@/components/ui/image';
 import { productPhotoFallbackFor } from '@/lib/product-photos';
 import '@/styles/catalog-workbench.css';
 
+const NegativeStockList = React.lazy(() => import('@/components/products/NegativeStockList'));
+
 export default function Products() {
   const { user, adminShopScope } = useOutletContext();
   const shopScope = user?.role === 'admin' && adminShopScope?.isAdmin ? adminShopScope : null;
@@ -132,7 +134,7 @@ export default function Products() {
     <div className="odina-page odina-workbench catalog-workbench catalog-products p-5 sm:p-8 max-w-7xl mx-auto animate-fade-in">
       <PageHeader
         title="3D +"
-        subtitle={productView === 'stock' ? 'Tortlar, sut, kofe va boshqa mahsulotlarning kirim-chiqimi va qoldig‘i' : `${scopedCatalog.products.filter((p) => p.archived !== true).length} ta mahsulot turi`}
+        subtitle={productView !== 'catalog' ? 'Tortlar, sut, kofe va boshqa mahsulotlarning kirim-chiqimi va qoldig‘i' : `${scopedCatalog.products.filter((p) => p.archived !== true).length} ta mahsulot turi`}
         icon={Cake}
         actions={canManageCatalog && (
           <div className="flex flex-wrap items-center gap-2">
@@ -150,9 +152,13 @@ export default function Products() {
       <div className="flex flex-wrap gap-2 mb-5" role="group" aria-label="Mahsulotlar ko‘rinishi">
         <Button type="button" variant={productView === 'stock' ? 'default' : 'outline'} aria-pressed={productView === 'stock'} onClick={() => setProductView('stock')} className="min-h-11 rounded-xl">Kirim va qoldiq</Button>
         <Button type="button" variant={productView === 'catalog' ? 'default' : 'outline'} aria-pressed={productView === 'catalog'} onClick={() => setProductView('catalog')} className="min-h-11 rounded-xl">Mahsulotlar katalogi</Button>
+        <Button type="button" variant={productView === 'negative' ? 'default' : 'outline'} aria-pressed={productView === 'negative'} onClick={() => setProductView('negative')} className="min-h-11 rounded-xl">Manfiy qoldiq</Button>
       </div>
       {loadError && <div role="alert" className="rounded-xl border border-border p-4 mb-5"><p>{loadError}</p><Button type="button" variant="outline" onClick={load} className="mt-3">Qayta yuklash</Button></div>}
-      {productView === 'stock' ? (loading ? <div className="h-56 rounded-2xl bg-secondary animate-pulse" aria-label="Mahsulotlar yuklanmoqda" /> : !loadError && <CakeStockShelf user={user} adminShopScope={shopScope} products={products} categories={categories} shops={shopScope?.shops || shops} ingredients={ingredients} />) : <>
+      {productView === 'negative' ? <React.Suspense fallback={<p role="status">Qoldiqlar yuklanmoqda…</p>}>
+        <NegativeStockList user={user} shopScope={shopScope} shops={shops} products={products} ingredients={ingredients} />
+      </React.Suspense> :
+        productView === 'stock' ? (loading ? <div className="h-56 rounded-2xl bg-secondary animate-pulse" aria-label="Mahsulotlar yuklanmoqda" /> : !loadError && <CakeStockShelf user={user} adminShopScope={shopScope} products={products} categories={categories} shops={shopScope?.shops || shops} ingredients={ingredients} />) : <>
       {shopScope && <p className="mb-4 text-sm text-muted-foreground">{scopedShopId ? (shopScope.shops.find((shop) => shop.id === scopedShopId)?.name || 'Tanlangan do‘kon') + ' katalogi va narxlari.' : 'Barcha do‘konlar katalogi.'} Mahsulot turini tahrirlash umumiy katalogga tegishli. Sotuvga chiqarish yoki sotuvdan olish barcha do‘konlarga ta’sir qiladi.</p>}
       {!loading && <TestCatalogCleanup user={user} products={products} onComplete={load} />}
 

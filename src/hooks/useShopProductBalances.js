@@ -4,11 +4,17 @@ import { base44 } from '@/api/base44Client';
 import { loadCakeBalancesWithServer } from '@/lib/cake-stock-shelf';
 
 export default function useShopProductBalances(user, shopId) {
+  return useShopBalances(user, shopId, 'product');
+}
+
+export function useShopBalances(user, shopId, kind) {
   const enabled = Boolean(user?.id && shopId);
+  const ingredient = kind === 'ingredient';
+  const entityName = ingredient ? 'IngredientStock' : 'ProductStock';
   const balances = useQuery({
-    queryKey: ['kassa-stock-balances', user?.id, user?.role, shopId],
+    queryKey: [ingredient ? 'ingredient-stock-balances' : 'kassa-stock-balances', user?.id, user?.role, shopId],
     enabled,
-    queryFn: () => loadCakeBalancesWithServer(base44.entities.ProductStock, shopId, 'product',
+    queryFn: () => loadCakeBalancesWithServer(base44.entities[entityName], shopId, kind,
       (name, payload) => base44.functions.invoke(name, payload), { requireServer: user.role === 'manager' }),
     refetchOnMount: 'always', refetchOnWindowFocus: 'always', refetchInterval: 30_000,
   });
@@ -16,12 +22,12 @@ export default function useShopProductBalances(user, shopId) {
   useEffect(() => {
     if (!enabled) return;
     let timer;
-    const unsubscribe = base44.entities.ProductStock.subscribe(event => {
+    const unsubscribe = base44.entities[entityName].subscribe(event => {
       if (event.data?.location_id && event.data.location_id !== shopId) return;
       clearTimeout(timer);
       timer = setTimeout(() => { void refresh(); }, 200);
     });
     return () => { clearTimeout(timer); unsubscribe(); };
-  }, [enabled, shopId, refresh]);
+  }, [enabled, entityName, shopId, refresh]);
   return balances;
 }
