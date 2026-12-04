@@ -23,7 +23,7 @@ function ProductGrid({ products, shopId, stockByProduct, showStock, onAdd, disab
     <div className="odina-product-grid grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-2.5">
       {products.map((product, index) => (
         <ProductCard key={product.id} product={product} shopId={shopId} priority={index < 8} eagerImages={eagerImages}
-          stockQuantity={product.track_stock === false || !showStock ? null : Number(stockByProduct[product.id] || 0)}
+          stockQuantity={showStock && product.track_stock !== false ? stockByProduct[product.id] ?? null : null}
           onAdd={onAdd} disabled={disabled} />
       ))}
     </div>

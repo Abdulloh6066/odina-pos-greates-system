@@ -69,6 +69,7 @@ test('Kassa opens on All, filters by category and clears the old store when the 
     return exports;
   }
   modules['@/components/pos/KassaStockPrint'] = loadComponent('../components/pos/KassaStockPrint.jsx');
+  modules['@/hooks/useShopProductBalances'] = loadComponent('../hooks/useShopProductBalances.js');
   const Page = loadComponent('../pages/KassaStock.jsx').default;
   const render = () => React.createElement(QueryClientProvider, { client }, React.createElement(Page));
   let view;

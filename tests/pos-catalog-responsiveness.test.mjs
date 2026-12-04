@@ -6,6 +6,8 @@ import vm from 'node:vm';
 import { transformSync } from 'esbuild';
 import React from 'react';
 import { create, act } from 'react-test-renderer';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import * as stockShelf from '../src/lib/cake-stock-shelf.js';
 import * as pricing from '../src/lib/shop-pricing.js';
 import * as categories from '../src/lib/shop-category.js';
 import * as saleOptions from '../src/lib/sale-options.js';
@@ -40,13 +42,16 @@ async function fixture({ role = 'cashier', selectedShop = 'branch', extraProduct
     shops, ready: true, registerGuard: () => () => {} });
   if (role === 'admin') outlet.adminShopScope = scope(selectedShop);
   const reads = [], cardRenders = new Map();
-  let cartRenders = 0, gridRenders = 0, gridProps, emitStock;
+  let cartRenders = 0, gridRenders = 0, gridProps;
+  const listeners = new Set();
+  let recorded = [{ ...stock[0], quantity: -2.5 }, { id: 'elsewhere', location_id: 'other', product_id: 'cake', quantity: 14 }];
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   const cache = new Map();
   const sdk = { entities: new Proxy({}, { get: (_target, name) => ({
     list: async () => { reads.push(name); return name === 'Product' ? products : name === 'Category' ? cats
       : name === 'Shop' ? shops : name === 'ProductStock' ? stock : []; },
-    filter: async () => [],
-    subscribe: callback => { if (name === 'ProductStock') emitStock = callback; return () => {}; },
+    filter: async ({ location_id } = {}) => name === 'ProductStock' ? recorded.filter(row => row.location_id === location_id) : [],
+    subscribe: callback => { if (name === 'ProductStock') listeners.add(callback); return () => listeners.delete(callback); },
   }) }), functions: { invoke: async (name, body) => {
     reads.push(name + ':' + body.action);
     if (name === 'supplier-ledger' && body.action === 'get_debts') return { data: { debts: {} } };
@@ -61,6 +66,7 @@ async function fixture({ role = 'cashier', selectedShop = 'branch', extraProduct
   }
   const stubs = {
     react: React,
+    '@tanstack/react-query': { useQuery }, '@/lib/cake-stock-shelf': stockShelf,
     'react-router-dom': { useOutletContext: () => outlet, useNavigate: () => () => {},
       useLocation: () => ({ search: '', state: null }) },
     'lucide-react': new Proxy({}, { get: () => wrap('svg') }),
@@ -110,6 +116,7 @@ async function fixture({ role = 'cashier', selectedShop = 'branch', extraProduct
       if (name === './ProductCard') return load('src/components/pos/ProductCard.jsx');
       if (name === '@/components/pos/PosCatalog') return load('src/components/pos/PosCatalog.jsx');
       if (name === '@/hooks/use-stable-event') return load('src/hooks/use-stable-event.js');
+      if (name === '@/hooks/useShopProductBalances') return load('src/hooks/useShopProductBalances.js');
       if (name === 'react' && path.endsWith('ProductCard.jsx')) return { ...React, memo: render => React.memo(props => {
         cardRenders.set(props.product.id, (cardRenders.get(props.product.id) || 0) + 1);
         return render(props);
@@ -126,7 +133,7 @@ async function fixture({ role = 'cashier', selectedShop = 'branch', extraProduct
     };
     const events = { addEventListener() {}, removeEventListener() {} };
     vm.runInNewContext('(function(require,module,exports){' + code + '\n})', {
-      console, URLSearchParams, performance, navigator: { onLine: true },
+      console, URLSearchParams, performance, setTimeout, clearTimeout, navigator: { onLine: true },
       window: { ...events, location: { origin: 'https://offline.test' }, setInterval: () => 1, clearInterval() {},
         matchMedia: () => ({ ...events, matches: false }) }, document: events,
     })(require, module, module.exports);
@@ -140,13 +147,19 @@ async function fixture({ role = 'cashier', selectedShop = 'branch', extraProduct
     componentDidCatch(error) { caught = error; }
     render() { return this.state.error ? null : this.props.children; }
   }
-  let tree; await act(async () => { tree = create(React.createElement(Boundary, {}, React.createElement(POS))); });
+  const app = () => React.createElement(QueryClientProvider, { client }, React.createElement(Boundary, {}, React.createElement(POS)));
+  const settled = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+  let tree; await act(async () => { tree = create(app()); });
+  await settled();
   if (caught) throw caught;
   return { tree, reads, cardRenders, sourceSnapshot, products, stock,
     get cartRenders() { return cartRenders; }, get gridRenders() { return gridRenders; }, get gridProps() { return gridProps; },
-    emitStock: event => act(() => emitStock(event)),
-    changeShop: async next => { outlet = { ...outlet, adminShopScope: scope(next) }; await act(async () => tree.update(React.createElement(Boundary, {}, React.createElement(POS)))); },
-    close: async () => act(async () => tree.unmount()) };
+    emitStock: async event => {
+      recorded = stockEvents.mergePosStockEvent(recorded, event);
+      await act(async () => { for (const notify of listeners) notify(event); await new Promise(resolve => setTimeout(resolve, 250)); });
+    },
+    changeShop: async next => { outlet = { ...outlet, adminShopScope: scope(next) }; await act(async () => tree.update(app())); await settled(); },
+    close: async () => { await act(async () => tree.unmount()); client.clear(); } };
 }
 
 test('category and search changes stay inside the catalogue, retain product references and make no server reads', async () => {
@@ -172,11 +185,13 @@ test('shop prices, latest product selection and read-only shop locks still reach
   try {
     assert.equal(f.gridProps.disabled, true);
     assert.equal(f.gridProps.products.find(product => product.id === 'cake').price, 70000);
+    assert.equal(f.gridProps.stockByProduct.cake, 14);
     assert.ok(!f.gridProps.products.some(product => product.id === 'branch-only'));
     await act(async () => f.gridProps.onAdd(f.gridProps.products[0]));
     assert.equal(f.tree.root.findByType('cart-view').props.cart.length, 0);
     await f.changeShop('branch');
     assert.equal(f.gridProps.disabled, false);
+    assert.equal(f.gridProps.stockByProduct.cake, -2.5);
     const cake = f.gridProps.products.find(product => product.id === 'cake');
     assert.equal(cake.price, 65000);
     const gridCount = f.gridRenders;
@@ -191,8 +206,11 @@ test('shop prices, latest product selection and read-only shop locks still reach
 test('stock events still reach the catalogue and reorder opens with its current category', async () => {
   const f = await fixture({ role: 'admin' });
   try {
-    f.emitStock({ type: 'update', data: { id: 'stock', product_id: 'cake', location_id: 'branch', quantity: 7 } });
-    assert.equal(f.gridProps.stockByProduct.cake, 7);
+    const badge = () => f.tree.root.findAllByType('span').filter(node => node.props.title?.startsWith('Do‘kon qoldig‘i:')).map(text);
+    assert.deepEqual(badge(), ['(-2.5)']);
+    await f.emitStock({ type: 'update', data: { id: 'stock', product_id: 'cake', location_id: 'branch', quantity: 0 } });
+    assert.equal(f.gridProps.stockByProduct.cake, 0);
+    assert.deepEqual(badge(), ['(0)']);
     await act(async () => button(f.tree, 'Tortlar').props.onClick());
     const cake = f.gridProps.products.find(product => product.id === 'cake');
     await act(async () => f.tree.root.findByProps({ 'aria-label': 'Mahsulotlar tartibini tahrirlash' }).props.onClick());

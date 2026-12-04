@@ -10,6 +10,7 @@ function ProductCard({ product, shopId, stockQuantity = null, onAdd, disabled = 
   const useThumbnail = Boolean(thumbnail && thumbnail !== failedThumbnail);
   const fallbackPhoto = !product.image_url && productPhotoFallbackFor(product.id);
   const imageSrc = useThumbnail ? thumbnail : product.image_url || fallbackPhoto;
+  const stock = Number.isFinite(stockQuantity) ? String(stockQuantity) : null;
 
   return (
     <button
@@ -17,6 +18,7 @@ function ProductCard({ product, shopId, stockQuantity = null, onAdd, disabled = 
       onClick={() => onAdd(product)}
       disabled={disabled}
       aria-label={`${product.name}, ${formatUZS(product.price)}. Buyurtmaga qo‘shish`}
+      aria-description={stock === null ? undefined : `Do‘kon qoldig‘i: ${stock}`}
       className="odina-product-card odina-workbench-product group relative text-left bg-card rounded-2xl overflow-hidden border border-border transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 touch-manipulation select-none disabled:cursor-not-allowed disabled:opacity-50"
     >
       <div className="odina-product-photo relative aspect-square bg-white overflow-hidden">
@@ -38,7 +40,10 @@ function ProductCard({ product, shopId, stockQuantity = null, onAdd, disabled = 
         )}
       </div>
       <div className="odina-product-info p-3 sm:p-3.5">
-        <div className="odina-product-name text-sm font-semibold leading-snug line-clamp-2 min-h-[2.5rem]">{product.name}</div>
+        <div className="odina-product-name text-sm font-semibold leading-snug min-h-[2.5rem]">
+          {product.name}{stock !== null && <> <span className="inline-block whitespace-nowrap text-[11px] font-normal tabular-nums text-neutral-500 dark:text-neutral-400"
+            title={`Do‘kon qoldig‘i: ${stock}`}>({stock})</span></>}
+        </div>
         <div className="odina-product-meta">
           <span className="odina-product-price">{formatUZS(product.price)}{product.sale_unit === 'gram' ? ' / kg' : ''}</span>
         </div>

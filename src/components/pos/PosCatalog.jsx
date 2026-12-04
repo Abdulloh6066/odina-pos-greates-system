@@ -1,4 +1,6 @@
 import React, { forwardRef, memo, useEffect, useImperativeHandle, useMemo, useState } from 'react';
+import { useOutletContext } from 'react-router-dom';
+import useShopProductBalances from '@/hooks/useShopProductBalances';
 import { Search, Star } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import CategoryIcon from '@/components/CategoryIcon';
@@ -8,7 +10,18 @@ import { pricePosProducts, preparePosCatalog, selectPosProducts } from '@/lib/po
 // Browsing is local to this subtree. Category/search updates never rerender
 // the basket or checkout; stock, prices and checkout locks still arrive as props.
 const PosCatalog = forwardRef(function PosCatalog({ products, categories, visibleCategories, shopId,
-  productOrder, stockByProduct, showStock, onAdd, disabled, loading }, ref) {
+  productOrder, onAdd, disabled, loading }, ref) {
+  const { user } = useOutletContext();
+  const balances = useShopProductBalances(user, shopId);
+  const stockByProduct = useMemo(() => {
+    const quantities = Object.create(null);
+    for (const row of balances.data || []) {
+      if (row.location_id !== shopId || !row.product_id) continue;
+      const quantity = row.quantity == null || row.quantity === '' ? NaN : Number(row.quantity);
+      quantities[row.product_id] = Number.isFinite(quantity) && !(row.product_id in quantities) ? quantity : null;
+    }
+    return quantities;
+  }, [balances.data, shopId]);
   const [activeCat, setActiveCat] = useState('all');
   const [search, setSearch] = useState('');
   const [showFav, setShowFav] = useState(false);
@@ -56,7 +69,7 @@ const PosCatalog = forwardRef(function PosCatalog({ products, categories, visibl
         </div>
       </div>
       <div role="region" aria-label="Kassadagi mahsulotlar" tabIndex={0} className="odina-product-scroll flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-thin px-4 sm:px-5 pb-20 lg:pb-6">
-        <ProductGrid products={filtered} shopId={shopId} stockByProduct={stockByProduct} showStock={showStock}
+        <ProductGrid products={filtered} shopId={shopId} stockByProduct={stockByProduct} showStock={Boolean(shopId) && !balances.isError}
           onAdd={onAdd} disabled={disabled} loading={loading} eagerImages={eagerImages} />
       </div>
     </div>

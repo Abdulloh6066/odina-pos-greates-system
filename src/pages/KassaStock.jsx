@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
@@ -6,7 +6,8 @@ import { base44 } from '@/api/base44Client';
 import { Button } from '@/components/ui/button';
 import OdinaSelect from '@/components/ui/odina-select';
 import KassaStockPrint from '@/components/pos/KassaStockPrint';
-import { assignedStockShop, loadAllInventoryItems, loadCakeBalancesWithServer } from '@/lib/cake-stock-shelf';
+import { assignedStockShop, loadAllInventoryItems } from '@/lib/cake-stock-shelf';
+import useShopProductBalances from '@/hooks/useShopProductBalances';
 import { groupShopStock, stockBalanceLabel } from '@/lib/kassa-stock';
 
 export default function KassaStock() {
@@ -31,22 +32,8 @@ function ShopStock({ shopId, shopName, user }) {
     queryFn: () => Promise.all([loadAllInventoryItems(base44.entities.Product), loadAllInventoryItems(base44.entities.Category, 'sort_order')]),
     refetchOnMount: 'always', refetchOnWindowFocus: true,
   });
-  const balances = useQuery({
-    queryKey: ['kassa-stock-balances', ...scope],
-    queryFn: () => loadCakeBalancesWithServer(base44.entities.ProductStock, shopId, 'product',
-      (name, payload) => base44.functions.invoke(name, payload), { requireServer: user.role === 'manager' }),
-    refetchOnMount: 'always', refetchOnWindowFocus: 'always', refetchInterval: 30_000,
-  });
+  const balances = useShopProductBalances(user, shopId);
   const refreshBalances = balances.refetch;
-  useEffect(() => {
-    let timer;
-    const unsubscribe = base44.entities.ProductStock.subscribe(event => {
-      if (event.data?.location_id && event.data.location_id !== shopId) return;
-      clearTimeout(timer);
-      timer = setTimeout(() => { void refreshBalances(); }, 200);
-    });
-    return () => { clearTimeout(timer); unsubscribe(); };
-  }, [shopId, refreshBalances]);
   const groups = useMemo(() => catalog.data && balances.data
     ? groupShopStock(catalog.data[0], catalog.data[1], balances.data, shopId) : [], [catalog.data, balances.data, shopId]);
   const category = groups.some(group => group.id === selected) ? selected : 'all';
