@@ -62,6 +62,7 @@ export default function Receipt({ sale, settings, print, onAfterPrint }) {
           <div className="flex justify-between font-bold text-[15.4px]"><span>JAMI</span><span>{formatUZS(sale.total)}</span></div>
           <div className="border-t border-dashed border-border my-2" />
           <div className="text-[12.1px] uppercase tracking-wide text-muted-foreground mb-1">To‘lov</div>
+          {sale.qarz_amount_at_sale > 0 && <div className="flex justify-between"><span>Qarz</span><span>{formatUZS(sale.qarz_amount_at_sale)}</span></div>}
           {sale.payments?.map((p, i) => (
             <div key={i} className="flex justify-between"><span className="capitalize">{p.method}</span><span>{formatUZS(p.amount)}</span></div>
           ))}

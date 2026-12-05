@@ -222,3 +222,16 @@ test('a manually edited partial payment stays partial after a total change and c
     assert.ok(f.renderer.root.findAllByProps({ role: 'alert' }).some(node => text(node).includes('Farq:')));
   } finally { f.unmount(); }
 });
+
+test('Qarz checkout requires a matched customer and submits zero tender', () => {
+  const f = fixture({ allowQarz: true, renderQarzCustomer: (onMatch, disabled) =>
+    React.createElement('button', { type:'button', onClick:()=>onMatch({id:'synthetic-buyer'}), disabled }, 'Match test customer') });
+  try {
+    f.click(f.buttons().find(b=>text(b)==='Qarz'));
+    assert.equal(f.confirm().props.disabled,true);
+    f.click(f.buttons().find(b=>text(b)==='Match test customer'));
+    assert.equal(text(f.confirm()),'Qarzga sotish');
+    f.click(f.confirm());
+    assert.deepEqual(f.confirmations,[[[],true,{id:'synthetic-buyer'}]]);
+  } finally { f.unmount(); }
+});

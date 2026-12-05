@@ -20,7 +20,7 @@ const readAll = readReportRows;
 function scopeReportActivity(activity: any, shopId: string) {
   if (!shopId) return activity;
   const scoped = { ...activity };
-  for (const key of ["sales", "allSales", "refunds", "orderPayments", "expenses"]) {
+  for (const key of ["sales", "allSales", "refunds", "orderPayments", "qarzPayments", "expenses"]) {
     if (Array.isArray(activity[key])) scoped[key] = activity[key].filter((row: any) => row.shop_id === shopId);
   }
   return scoped;
@@ -33,12 +33,13 @@ function activityMetrics(activity: any, shopId = "", date = "") {
     { allSales: activity.allSales,
       refunds: activity.refunds.filter((row: any) => match(row, reportDate(row.created_at || row.created_date))),
       orderPayments: activity.orderPayments.filter((row: any) => match(row, reportDate(row.paid_at))),
+      qarzPayments: activity.qarzPayments.filter((row: any) => match(row, reportDate(row.posted_at))),
       expenses: activity.expenses.filter((row: any) => match(row, reportDate(row.created_at || row.created_date))),
     },
   );
 }
 const extraMetrics = (m: any) => ({
-  orderPayments: m.orderPayments, collections: m.collections, expenses: m.expenses,
+  orderPayments: m.orderPayments, qarzIssued: m.qarzIssued, qarzCollected: m.qarzCollected, collections: m.collections, expenses: m.expenses,
   netProfit: m.netProfit, unknownCostCount: m.unknownCostCount,
   cash: m.cash, uzcard: m.uzcard, humo: m.humo, online: m.online, bank_transfer: m.bank_transfer,
 });
@@ -85,7 +86,7 @@ async function computeReportsForDate(service: any, businessDate: string, scopedS
       expenses_total: m.expenses,
       net_profit: m.netProfit,
       unknown_cost_count: m.unknownCostCount,
-      _empty: shopSales.length === 0 && m.orderPaymentCount === 0 && m.refundCount === 0,
+      _empty: shopSales.length === 0 && m.orderPaymentCount === 0 && m.qarzCollected === 0 && m.refundCount === 0,
     });
   }
   return reports;
@@ -115,6 +116,7 @@ async function computeReportsForRange(service: any, dateFrom: string, dateTo: st
   }
   for (const row of activity.refunds) dateSet.add(reportDate(row.created_at || row.created_date));
   for (const row of activity.orderPayments) dateSet.add(reportDate(row.paid_at));
+  for (const row of activity.qarzPayments) dateSet.add(reportDate(row.posted_at));
   for (const row of activity.expenses) dateSet.add(reportDate(row.created_at || row.created_date));
   const dates = Array.from(dateSet).filter(Boolean).sort();
 

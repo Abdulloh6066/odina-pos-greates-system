@@ -38,13 +38,21 @@ export async function loadReportActivity(service: any, from: string, to: string,
   const range = reportRange(from, to);
   const shop = shopIds.length ? { shop_id: { $in: shopIds } } : {};
   const timestamps = { $gte: range.start, $lt: range.end };
-  const [sales, rawRefunds, orderPayments, expenses] = await Promise.all([
+  const [sales, rawRefunds, orderPayments, expenses, paymentShifts] = await Promise.all([
     readReportRows(service.entities.Sale, { ...shop, business_date: { $gte: range.from, $lte: range.to } }),
     readReportRows(service.entities.Refund, { ...shop, created_at: timestamps }),
     readReportRows(service.entities.OrderPayment, { ...shop, status: "completed", paid_at: timestamps }),
     readReportRows(service.entities.CashMovement, { ...shop, type: "withdrawal", created_at: timestamps,
       expense_category: { $in: ["shop_expense", "other_expense", "other"] } }),
+    readReportRows(service.entities.Shift, { ...shop, qarz_collected_total: { $gt: 0 }, opened_at: { $lt: range.end },
+      $or: [{ status: { $in: ["open", "closing"] } }, { closed_at: { $gte: range.start } }] }),
   ]);
+  const qarzPayments = paymentShifts.flatMap((shift: any) => {
+    const journal = JSON.parse(shift.qarz_payment_journal || "{}");
+    return Object.values(journal).filter((row: any) => row.status === "completed" && row.shift_id === shift.id
+      && row.shop_id === shift.shop_id && Date.parse(row.posted_at) >= Date.parse(range.start)
+      && Date.parse(row.posted_at) < Date.parse(range.end));
+  });
   const saleMap = new Map<string, any>(sales.map((sale: any) => [sale.id, sale]));
   const missingIds = [...new Set<string>(rawRefunds.map((row: any) => String(row.sale_id || "")))]
     .filter(id => id && !saleMap.has(id));
@@ -70,5 +78,5 @@ export async function loadReportActivity(service: any, from: string, to: string,
     if (!itemsBySale.has(item.sale_id)) itemsBySale.set(item.sale_id, []);
     itemsBySale.get(item.sale_id)!.push(item);
   }
-  return { ...range, sales, refunds, orderPayments, expenses, allSales: [...saleMap.values()], items, itemsBySale };
+  return { ...range, sales, refunds, orderPayments, qarzPayments, expenses, allSales: [...saleMap.values()], items, itemsBySale };
 }
