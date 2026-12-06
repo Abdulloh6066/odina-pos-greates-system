@@ -14,6 +14,7 @@ export function matches(row, query = {}) {
     if (value && typeof value === 'object' && !Array.isArray(value)) {
       return Object.entries(value).every(([op, expected]) => {
         if (op === '$exists') return (actual !== undefined) === expected;
+        if (op === '$size') return Array.isArray(actual) && actual.length === expected;
         if (op === '$eq') return JSON.stringify(actual) === JSON.stringify(expected);
         if (op === '$ne') return Array.isArray(actual) ? !actual.includes(expected) : actual !== expected;
         if (op === '$in') return Array.isArray(actual) ? actual.some(v => expected.includes(v)) : expected.includes(actual);

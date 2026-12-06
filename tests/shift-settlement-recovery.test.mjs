@@ -15,6 +15,32 @@ function fixture() {
 }
 
 for (const endpoint of endpoints) {
+  test(`${endpoint}: a long cash history closes once and retains earlier deposits`, async () => {
+    const f = fixture();
+    const cash = f.db.BudgetBalance[0];
+    const previous = Object.fromEntries(Array.from({ length: 140 }, (_, index) => [
+      'previous-' + index, { actor: 'u', account: 'cash', amount: 1, before: index, after: index + 1, state: 'credited' },
+    ]));
+    cash.shift_settlement_operations_json = JSON.stringify(previous);
+    cash.shift_settlement_keys = Object.keys(previous);
+    cash.balance = cash.shift_settlement_keys.length;
+    assert.ok(cash.shift_settlement_operations_json.length > 10000);
+
+    const update = f.entities.BudgetBalance.updateMany;
+    f.entities.BudgetBalance.updateMany = (query, changes) => {
+      if (query.shift_settlement_operations_json?.length > 10000) throw new Error('Query string value too long');
+      return update(query, changes);
+    };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const response = await f.invoke(endpoint, request);
+      assert.equal(response.status, 200, JSON.stringify(response.data));
+    }
+    assert.equal(cash.balance, 1140);
+    assert.equal(f.db.BudgetTransaction.length, 1);
+    assert.equal(cash.shift_settlement_keys.length, 141);
+    const journal = JSON.parse(cash.shift_settlement_operations_json);
+    for (const [key, value] of Object.entries(previous)) assert.deepEqual(journal[key], value);
+  });
   for (const stage of ['claim', 'credit', 'ledger', 'finalize']) {
     test(`${endpoint}: saved ${stage} write with lost reply reconciles once`, async () => {
       const f = fixture(); let fired = false;
@@ -104,4 +130,19 @@ test('shift deposit reversal preserves concurrent balance changes and is applied
   await h.rollbackBudgetBalance(f.service, change, f.db.User[0]);
   await h.rollbackBudgetBalance(f.service, change, f.db.User[0]);
   assert.equal(f.db.BudgetBalance[0].balance, 200);
+});
+
+test('simultaneous deposit reversals preserve both journal entries', async () => {
+  const f = fixture();
+  const h = f.load('base44/shared/shift-close-helpers.ts');
+  const user = f.db.User[0];
+  const credit = key => h.creditBudgetBalance(f.service, 'cash', 1000, user, '2026-09-27T07:00:00Z', key);
+  const [first, second] = await Promise.all([credit('first'), credit('second')]);
+  await Promise.all([first, second].map(change => h.rollbackBudgetBalance(f.service, change, user)));
+  const cash = f.db.BudgetBalance[0];
+  assert.equal(cash.balance, 0);
+  const journal = JSON.parse(cash.shift_settlement_operations_json);
+  assert.equal(journal.first.state, 'reversed');
+  assert.equal(journal.second.state, 'reversed');
+  assert.equal(new Set(cash.shift_settlement_keys).size, 4);
 });

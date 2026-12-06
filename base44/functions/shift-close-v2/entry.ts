@@ -8,7 +8,7 @@ import {
   finishServiceTicketCycleIfLastShift,
 } from "../../shared/shift-close-helpers.ts";
 
-const SHIFT_CLOSE_V2_RUNTIME_VERSION = "shift-close-v2-2026-09-15-telegram";
+const SHIFT_CLOSE_V2_RUNTIME_VERSION = "shift-close-v2-2026-12-06-budget";
 const SHIFT_TELEGRAM_GROUP_ID = "-5570444945";
 
 function formatTashkentDateTime(value: unknown): string {

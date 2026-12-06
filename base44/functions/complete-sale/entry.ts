@@ -475,7 +475,10 @@ var operations = (row) => {
     throw fail3("Smena topshirig\u2018i holatini egasi tekshirishi kerak.");
   }
 };
-var predicate = (row) => row[FIELD] === void 0 ? { $exists: false } : row[FIELD];
+function settlementKeyFilter(row, key) {
+  if (row.shift_settlement_keys === void 0) return { $exists: false };
+  return { $size: row.shift_settlement_keys.length, $nin: [key] };
+}
 async function creditShiftBudget(service, account, amount, label, user, now, operationKey) {
   const initial = await ensureBudgetAccount(service, account, label, user);
   const entity = service.entities.BudgetBalance;
@@ -499,8 +502,7 @@ async function creditShiftBudget(service, account, amount, label, user, now, ope
         {
           id: row.id,
           balance: Number(row.balance || 0),
-          [FIELD]: predicate(row),
-          shift_settlement_keys: { $nin: [operationKey] }
+          shift_settlement_keys: settlementKeyFilter(row, operationKey)
         },
         {
           $inc: { balance: amount },

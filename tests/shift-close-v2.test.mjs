@@ -82,7 +82,7 @@ test('zero-sale shift saves exactly one snapshot with closing quantity 6', async
   const response = await call(closeBody());
 
   assert.equal(response.status, 200, JSON.stringify(response));
-  assert.equal(response.data.runtime_version, 'shift-close-v2-2026-09-15-telegram');
+  assert.equal(response.data.runtime_version, 'shift-close-v2-2026-12-06-budget');
   assert.equal(f.db.Shift[0].status, 'closed');
   assert.equal(f.db.Shift[0].stock_count_completed, true);
   assert.equal(f.db.Shift[0].stock_snapshot_count, 1);
@@ -112,7 +112,7 @@ test('runtime_status reports the new backend version', async () => {
   const response = await call({ action: 'runtime_status' });
 
   assert.equal(response.status, 200, JSON.stringify(response));
-  assert.equal(response.data.runtime_version, 'shift-close-v2-2026-09-15-telegram');
+  assert.equal(response.data.runtime_version, 'shift-close-v2-2026-12-06-budget');
 });
 
 test('closing stock captures store-specific categories, sheet units and only this store’s balances', async () => {
@@ -161,7 +161,7 @@ test('shift_closed ActionHistory records the new backend marker', async () => {
   assert.equal(response.status, 200, JSON.stringify(response));
   const closed = f.db.ActionHistory.find((row) => row.action === 'shift_closed');
   assert.ok(closed, 'shift_closed audit row was created');
-  assert.ok(closed.details.includes('backend shift-close-v2-2026-09-15-telegram'), closed.details);
+  assert.ok(closed.details.includes('backend shift-close-v2-2026-12-06-budget'), closed.details);
 });
 
 test('successful shift close sends only a TEST-labelled nonfinancial group notice', async () => {

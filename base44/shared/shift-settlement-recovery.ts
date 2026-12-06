@@ -12,7 +12,12 @@ const operations = (row: any) => {
     return value;
   } catch { throw fail("Smena topshirig‘i holatini egasi tekshirishi kerak."); }
 };
-const predicate = (row: any) => row[FIELD] === undefined ? { $exists: false } : row[FIELD];
+// Every credit and reversal appends one key in the same write as the journal.
+// Its length guards against stale writes without sending the journal in a filter.
+function settlementKeyFilter(row: any, key: string) {
+  if (row.shift_settlement_keys === undefined) return { $exists: false };
+  return { $size: row.shift_settlement_keys.length, $nin: [key] };
+}
 
 export async function creditShiftBudget(service: any, account: string, amount: number,
   label: string, user: any, now: string, operationKey: string) {
@@ -35,8 +40,8 @@ export async function creditShiftBudget(service: any, account: string, amount: n
     let result;
     try {
       result = await entity.updateMany(
-        { id: row.id, balance: Number(row.balance || 0), [FIELD]: predicate(row),
-          shift_settlement_keys: { $nin: [operationKey] } },
+        { id: row.id, balance: Number(row.balance || 0),
+          shift_settlement_keys: settlementKeyFilter(row, operationKey) },
         { $inc: { balance: amount }, $push: { shift_settlement_keys: operationKey },
           $set: { [FIELD]: JSON.stringify(journal), updated_at: now,
             updated_by_id: user.id, updated_by_name: user.full_name || user.email } },
@@ -72,8 +77,8 @@ export async function reverseShiftBudget(service: any, change: any, user: any) {
     journal[change.operationKey] = { ...operation, state: "reversed" };
     try {
       const result = await entity.updateMany(
-        { id: row.id, [FIELD]: predicate(row), balance: { $gte: operation.amount },
-          shift_settlement_keys: { $nin: [reversalKey] } },
+        { id: row.id, balance: { $gte: operation.amount },
+          shift_settlement_keys: settlementKeyFilter(row, reversalKey) },
         { $inc: { balance: -operation.amount }, $push: { shift_settlement_keys: reversalKey },
           $set: { [FIELD]: JSON.stringify(journal), updated_at: new Date().toISOString(),
             updated_by_id: user.id, updated_by_name: user.full_name || user.email } },
