@@ -12,7 +12,8 @@
       "type": "string",
       "enum": [
         "branch",
-        "external"
+        "external",
+        "event"
       ]
     },
     "buyer_id": {

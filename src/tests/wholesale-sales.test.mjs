@@ -9,7 +9,7 @@ const seed = () => ({
   ProductStock: [{ id: 'stock', location_id: '6a999c5afc5d285f47ee50ad', product_id: 'cake', unit: 'sheet', quantity: 10 }],
 });
 const prepare = async (f, extra = {}) => {
-  const response = await f.invoke(endpoint, { action: 'prepare', source_id: '6a999c5afc5d285f47ee50ad', product_id: 'cake', buyer_type: 'external', buyer_name: 'Outside shop', quantity: 0.5, payment_method: 'cash', ...extra });
+  const response = await f.invoke(endpoint, { action: 'prepare', source_id: '6a999c5afc5d285f47ee50ad', product_id: 'cake', buyer_type: 'event', buyer_name: 'Wedding', quantity: 0.5, payment_method: 'cash', ...extra });
   assert.equal(response.status, 200, JSON.stringify(response.data));
   return response.data.sale;
 };
@@ -22,8 +22,10 @@ test('list price, not piece price or caller totals; preparing does not sell', as
   assert.equal(f.db.ProductStock[0].quantity, 10);
   assert.equal(sale.status, 'draft');
 });
-test('external sale decreases half a list once and has no branch transfer', async () => {
+test('event sale records the event name and deducts half a sheet once without a branch transfer', async () => {
   const f = memoryBackend(seed()), sale = await prepare(f);
+  assert.equal(sale.buyer_type, 'event');
+  assert.equal(sale.buyer_name, 'Wedding');
   assert.equal((await confirm(f, sale)).status, 200);
   assert.equal((await confirm(f, sale)).status, 200);
   assert.equal(f.db.ProductStock[0].quantity, 9.5);
@@ -31,6 +33,19 @@ test('external sale decreases half a list once and has no branch transfer', asyn
   assert.equal(f.db.StockTransfer?.length || 0, 0);
   assert.equal(f.db.Sale?.length || 0, 0);
   assert.equal(f.db.WholesaleSale[0].status, 'completed');
+});
+test('external is retired for new sales while existing external drafts can still complete', async () => {
+  const f = memoryBackend(seed());
+  const common = { action: 'prepare', source_id: '6a999c5afc5d285f47ee50ad', product_id: 'cake', quantity: 1, payment_method: 'cash' };
+  assert.equal((await f.invoke(endpoint, { ...common, buyer_type: 'external', buyer_name: 'Old shop' })).status, 400);
+  assert.equal((await f.invoke(endpoint, { ...common, buyer_type: 'event', buyer_name: '   ' })).status, 400);
+  assert.equal(f.calls.length, 0);
+  await prepare(f);
+  const legacy = f.db.WholesaleSale[0];
+  Object.assign(legacy, { buyer_type: 'external', buyer_name: 'Old shop' });
+  assert.equal((await confirm(f, legacy)).status, 200);
+  assert.equal(f.db.WholesaleSale[0].buyer_type, 'external');
+  assert.equal(f.db.StockTransfer?.length || 0, 0);
 });
 test('Odina branch sale creates one receivable transfer with frozen conversion', async () => {
   const f = memoryBackend(seed()), sale = await prepare(f, { buyer_type: 'branch', buyer_id: 'branch' });
@@ -87,7 +102,7 @@ test('whole tort uses dona price, whole quantities, and dona branch receipt', as
   const r = await f.invoke('base44/functions/stock-transfer/entry.ts', { action: 'receive_transfer_batch', batch_id: `wholesale-${sale.id}` });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.equal(f.db.ProductStock.find(s => s.location_id === 'branch').quantity, 2);
-  const half = await f.invoke(endpoint, { action: 'prepare', source_id: '6a999c5afc5d285f47ee50ad', product_id: 'cake', quantity: 0.5, buyer_type: 'external', buyer_name: 'Shop', payment_method: 'cash' });
+  const half = await f.invoke(endpoint, { action: 'prepare', source_id: '6a999c5afc5d285f47ee50ad', product_id: 'cake', quantity: 0.5, buyer_type: 'event', buyer_name: 'Wedding', payment_method: 'cash' });
   assert.equal(half.status, 400);
   assert.equal(f.db.WholesaleSale.length, 1);
 });
@@ -131,12 +146,12 @@ test('draft cancellation never changes inventory', async () => {
 test('price and quantity validation fails before any write', async () => {
   for (const changes of [{ quantity: 0.25 }, { quantity: -1 }, { quantity: 10001 }]) {
     const f = memoryBackend(seed());
-    const r = await f.invoke(endpoint, { action: 'prepare', source_id: '6a999c5afc5d285f47ee50ad', product_id: 'cake', buyer_type: 'external', buyer_name: 'Shop', payment_method: 'cash', ...changes });
+    const r = await f.invoke(endpoint, { action: 'prepare', source_id: '6a999c5afc5d285f47ee50ad', product_id: 'cake', buyer_type: 'event', buyer_name: 'Wedding', payment_method: 'cash', ...changes });
     assert.equal(r.status, 400); assert.equal(f.calls.length, 0);
   }
   const data = seed(); delete data.Product[0].sheet_price;
   const f = memoryBackend(data);
-  const r = await f.invoke(endpoint, { action: 'prepare', source_id: '6a999c5afc5d285f47ee50ad', product_id: 'cake', quantity: 1, buyer_type: 'external', buyer_name: 'Shop', payment_method: 'cash' });
+  const r = await f.invoke(endpoint, { action: 'prepare', source_id: '6a999c5afc5d285f47ee50ad', product_id: 'cake', quantity: 1, buyer_type: 'event', buyer_name: 'Wedding', payment_method: 'cash' });
   assert.equal(r.status, 400); assert.equal(f.calls.length, 0);
 });
 test('cashier cannot sell and production staff cannot choose another source', async () => {

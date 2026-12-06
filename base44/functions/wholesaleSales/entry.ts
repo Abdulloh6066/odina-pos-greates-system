@@ -78,7 +78,7 @@ export default async function(req) {
       return Response.json({ ...page, items: page.items.map(publicSale) });
     }
     if (body.action === 'prepare') {
-      if (!['branch', 'external'].includes(body.buyer_type) || !['cash', 'bank_transfer'].includes(body.payment_method)) throw wholesaleError('Xaridor va to‘lov turini tanlang.');
+      if (!['branch', 'event'].includes(body.buyer_type) || !['cash', 'bank_transfer'].includes(body.payment_method)) throw wholesaleError('Xaridor va to‘lov turini tanlang.');
       const product = await get(entities.Product, body.product_id);
       const quote = sheetQuote(product, body.quantity, body.buyer_type);
       let buyerId = '', buyerName = String(body.buyer_name || '').trim();
@@ -87,7 +87,7 @@ export default async function(req) {
         if (buyer.active === false || buyer.location_type !== 'shop' || buyer.id === source.id) throw wholesaleError('Faol Odina filialini tanlang.');
         buyerId = buyer.id; buyerName = buyer.name;
       }
-      if (!buyerName || buyerName.length > 120) throw wholesaleError('Do‘kon nomini kiriting (120 belgigacha).');
+      if (!buyerName || buyerName.length > 120) throw wholesaleError(body.buyer_type === 'event' ? 'Tadbir nomini kiriting (120 belgigacha).' : 'Filial nomi noto‘g‘ri.');
       const stocks = await entities.ProductStock.filter({ location_id: source.id, product_id: product.id }, 'id', 2);
       if (stocks.length > 1) throw wholesaleError('Ombor qoldig‘i takrorlangan.', 409);
       const stockUnit = stocks.length ? stocks[0].unit : (product.production_unit || 'piece');

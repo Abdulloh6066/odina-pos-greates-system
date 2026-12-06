@@ -31,7 +31,7 @@ export default function WholesaleSaleDialog({ selection, sourceId, branches, onC
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}><DialogContent>
     <DialogHeader><DialogTitle>{sale?.product_name || selection.product?.name} · {unitLabel} savdosi</DialogTitle></DialogHeader>
     {sale ? <div className="space-y-2">
-      <p className="font-semibold">{sale.buyer_name}</p><p>{sale.quantity} {unitLabel} × {formatUZS(sale.unit_price)}</p>
+      <p className="font-semibold">{sale.buyer_type === 'event' && 'To‘y va bazmlar · '}{sale.buyer_name}</p><p>{sale.quantity} {unitLabel} × {formatUZS(sale.unit_price)}</p>
       <p className="text-xl font-bold">Jami: {formatUZS(sale.total)}</p>
       <p>To‘lov: {sale.payment_method === 'cash' ? 'Naqd pul' : 'Bank o‘tkazmasi'}</p>
       <p className="text-sm text-muted-foreground">Faqat pul qabul qilingach tasdiqlang. Qoldiq ishlab chiqarish omboridan ayriladi.{sale.buyer_type === 'branch' ? ' Filial mahsulotni Transferlar orqali qabul qiladi.' : ''}</p>
