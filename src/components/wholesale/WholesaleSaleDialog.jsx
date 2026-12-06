@@ -5,9 +5,17 @@ import WholesaleBuyerFields from '@/components/wholesale/WholesaleBuyerFields';
 import { wholesaleCall } from '@/hooks/useWholesalePage';
 import { formatUZS } from '@/lib/pos';
 
+const ODINA_CENTRAL_SHOP_ID = '6a96f0a4ecc85c2fc57f3173';
+
 export default function WholesaleSaleDialog({ selection, sourceId, branches, onClose, onSaved }) {
   const [sale, setSale] = useState(selection.sale || null);
-  const [form, setForm] = useState({ buyer_type: 'branch', buyer_id: '', buyer_name: '', quantity: '1', payment_method: 'cash' });
+  const [form, setForm] = useState(() => ({
+    buyer_type: 'branch',
+    buyer_id: branches.find(branch => branch.id === ODINA_CENTRAL_SHOP_ID)?.id || '',
+    buyer_name: '',
+    quantity: '1',
+    payment_method: 'cash',
+  }));
   const unitLabel = (sale?.unit || selection.product?.wholesale_unit) === 'piece' ? 'dona' : 'list';
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [uncertain, setUncertain] = useState(false);
