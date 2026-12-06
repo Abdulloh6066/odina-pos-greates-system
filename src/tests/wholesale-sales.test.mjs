@@ -219,3 +219,72 @@ test('a partial balance can be oversold and later stock credits offset the defic
   assert.equal(receipt.status, 200, JSON.stringify(receipt.data));
   assert.equal(f.db.ProductStock[0].quantity, -0.5);
 });
+
+const mixedOrder = () => {
+  const data = seed();
+  data.Product.push(
+    { ...data.Product[0], id: 'bento', name: 'Bento', category_name: 'Tortlar', production_unit: 'piece', price: 80000 },
+    { ...data.Product[0], id: 'beze', name: 'Beze', production_unit: 'piece', sheet_price: 4000, pieces_per_sheet: 1 },
+  );
+  const request = { action: 'prepare', source_id: data.Shop[0].id, buyer_type: 'branch', buyer_id: 'branch', payment_method: 'cash',
+    items: [{ product_id: 'cake', quantity: 0.5 }, { product_id: 'bento', quantity: 2 }, { product_id: 'beze', quantity: 1 }] };
+  return { f: memoryBackend(data), request };
+};
+
+test('one mixed branch sale freezes its total and all lines, and the branch receives one complete batch', async () => {
+  const { f, request } = mixedOrder();
+  const draft = await f.invoke(endpoint, { ...request, total: 1 });
+  assert.equal(draft.status, 200, JSON.stringify(draft.data));
+  const sale = draft.data.sale;
+  assert.equal(f.db.WholesaleSale.length, 1);
+  assert.equal(sale.total, 264000);
+  assert.equal(sale.items.length, 3);
+  assert.equal(f.db.ProductStock.length, 1);
+  f.db.Product[1].price = 99999;
+  assert.equal((await confirm(f, sale)).data.sale.status, 'processing');
+  const receive = () => f.invoke('base44/functions/stock-transfer/entry.ts', { action: 'receive_transfer_batch', batch_id: 'wholesale-' + sale.id });
+  assert.equal((await receive()).status, 409);
+  const done = await confirm(f, sale);
+  assert.equal(done.data.sale.status, 'completed');
+  assert.equal(done.data.sale.items[1].unit_price, 80000);
+  assert.equal((await confirm(f, sale)).status, 200);
+  assert.deepEqual(f.db.StockTransfer.map(line => line.line_number), [1, 2, 3]);
+  assert.ok(f.db.StockTransfer.every(line => line.batch_item_count === 3 && line.batch_id === 'wholesale-' + sale.id));
+  assert.equal(f.db.StockMovement.length, 3);
+  assert.deepEqual(f.db.ProductStock.map(row => row.quantity), [9.5, -2, -1]);
+  assert.equal((await receive()).status, 200);
+  assert.equal((await receive()).status, 409);
+  assert.deepEqual(f.db.ProductStock.filter(s => s.location_id === 'branch').map(s => s.quantity), [10, 2, 1]);
+});
+
+test('grouped sale resumes after an uncertain middle-line write without double deduction or transfer', async () => {
+  const { f, request } = mixedOrder();
+  const { sale } = (await f.invoke(endpoint, request)).data;
+  const create = f.entities.StockTransfer.create;
+  f.entities.StockTransfer.create = async data => {
+    const result = await create(data);
+    if (data.line_number === 2) throw Error('Lost reply');
+    return result;
+  };
+  assert.equal((await confirm(f, sale)).status, 500);
+  assert.equal((await confirm(f, sale)).status, 409);
+  f.db.WholesaleSale[0].lock_until = '2000-01-01T00:00:00Z';
+  f.entities.StockTransfer.create = create;
+  assert.equal((await confirm(f, sale)).data.sale.status, 'completed');
+  assert.equal(f.db.StockMovement.length, 3);
+  assert.equal(f.db.StockTransfer.length, 3);
+  assert.deepEqual(f.db.StockMovement.map(row => [row.balance_before, row.balance_after]), [[10, 9.5], [0, -2], [0, -1]]);
+});
+
+test('invalid and repeated grouped lines fail before a draft is saved; cancellation leaves all stock in place', async () => {
+  const { f, request } = mixedOrder();
+  for (const items of [[], [...request.items, request.items[0]], [request.items[0], { product_id: 'bento', quantity: 0.5 }],
+    [request.items[0], { product_id: 'missing', quantity: 1 }], Array(51).fill(request.items[0])]) {
+    assert.equal((await f.invoke(endpoint, { ...request, items })).status, 400);
+    assert.equal(f.calls.length, 0);
+  }
+  const { sale } = (await f.invoke(endpoint, request)).data;
+  assert.equal((await f.invoke(endpoint, { action: 'cancel', sale_id: sale.id })).status, 200);
+  assert.equal(f.db.ProductStock[0].quantity, 10);
+  assert.equal(f.db.StockTransfer?.length || 0, 0);
+});

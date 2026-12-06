@@ -102,6 +102,79 @@
     "sold_at": {
       "type": "string",
       "format": "date-time"
+    },
+    "items": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "properties": {
+          "product_id": {
+            "type": "string"
+          },
+          "product_name": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number",
+            "minimum": 0.5
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "sheet",
+              "piece"
+            ]
+          },
+          "unit_price": {
+            "type": "number"
+          },
+          "conversion_factor": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "number"
+          },
+          "stock_unit": {
+            "type": "string",
+            "enum": [
+              "piece",
+              "sheet"
+            ]
+          },
+          "stock_quantity": {
+            "type": "number",
+            "minimum": 0.5
+          },
+          "stock_id": {
+            "type": "string"
+          },
+          "balance_before": {
+            "type": "number"
+          },
+          "balance_after": {
+            "type": "number"
+          },
+          "transfer_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "product_id",
+          "product_name",
+          "quantity",
+          "unit",
+          "unit_price",
+          "conversion_factor",
+          "total",
+          "stock_unit",
+          "stock_quantity"
+        ]
+      }
+    },
+    "completed_line_count": {
+      "type": "integer",
+      "minimum": 0
     }
   },
   "required": [
@@ -109,11 +182,6 @@
     "source_name",
     "buyer_type",
     "buyer_name",
-    "product_id",
-    "product_name",
-    "quantity",
-    "unit",
-    "unit_price",
     "total",
     "seller_id",
     "status",

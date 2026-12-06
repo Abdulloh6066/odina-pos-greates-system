@@ -3,7 +3,7 @@ import { resolveAppUser, userLabel } from '../../shared/user-helpers.ts';
 import { sheetQuote, wholesaleError, wholesaleUnit } from '../../shared/wholesale-logic.js';
 import { confirmWholesale } from '../../shared/wholesale-confirm.js';
 
-const publicSale = sale => Object.fromEntries(Object.entries(sale).filter(([key]) => !['lock_token', 'lock_until'].includes(key)));
+const publicSale = sale => Object.fromEntries(Object.entries(sale).filter(([key]) => !['lock_token', 'lock_until'].includes(key) && (key !== 'items' || sale.items?.length)));
 export default async function(req) {
   try {
     const client = createClientFromRequest(req);
@@ -79,8 +79,6 @@ export default async function(req) {
     }
     if (body.action === 'prepare') {
       if (!['branch', 'event'].includes(body.buyer_type) || !['cash', 'bank_transfer'].includes(body.payment_method)) throw wholesaleError('Xaridor va to‘lov turini tanlang.');
-      const product = await get(entities.Product, body.product_id);
-      const quote = sheetQuote(product, body.quantity, body.buyer_type);
       let buyerId = '', buyerName = String(body.buyer_name || '').trim();
       if (body.buyer_type === 'branch') {
         const buyer = await get(entities.Shop, body.buyer_id);
@@ -88,15 +86,34 @@ export default async function(req) {
         buyerId = buyer.id; buyerName = buyer.name;
       }
       if (!buyerName || buyerName.length > 120) throw wholesaleError(body.buyer_type === 'event' ? 'Tadbir nomini kiriting (120 belgigacha).' : 'Filial nomi noto‘g‘ri.');
-      const stocks = await entities.ProductStock.filter({ location_id: source.id, product_id: product.id }, 'id', 2);
-      if (stocks.length > 1) throw wholesaleError('Ombor qoldig‘i takrorlangan.', 409);
-      const stockUnit = stocks.length ? stocks[0].unit : (product.production_unit || 'piece');
-      if (!['piece', 'sheet'].includes(stockUnit)) throw wholesaleError('Ombor birligi noto‘g‘ri.', 409);
-      if (quote.unit === 'piece' && stockUnit !== 'piece') throw wholesaleError('Dona mahsulotining ombor birligi dona bo‘lishi kerak.', 409);
-      const stockQuantity = quote.quantity * (stockUnit === 'piece' ? quote.conversion_factor : 1);
+      const requested = body.items === undefined ? [{ product_id: body.product_id, quantity: body.quantity }] : body.items;
+      if (!Array.isArray(requested) || !requested.length || requested.length > 50 ||
+        (requested.length > 1 && body.buyer_type !== 'branch')) throw wholesaleError('Filial savdosi uchun 1–50 ta mahsulot tanlang.');
+      const ids = requested.map(item => item?.product_id);
+      if (ids.some(id => typeof id !== 'string' || !id || id.length > 100) || new Set(ids).size !== ids.length) {
+        throw wholesaleError('Har bir mahsulotni bir marta tanlang.');
+      }
+      const [products, balances] = await Promise.all([
+        entities.Product.filter({ id: { $in: ids } }, 'id', ids.length),
+        entities.ProductStock.filter({ location_id: source.id, product_id: { $in: ids } }, 'id', ids.length + 1),
+      ]);
+      if (balances.length > ids.length) throw wholesaleError('Ombor qoldig‘i takrorlangan.', 409);
+      const items = requested.map(item => {
+        const product = products.find(row => row.id === item.product_id);
+        const quote = sheetQuote(product, item.quantity, body.buyer_type);
+        const stocks = balances.filter(row => row.product_id === item.product_id);
+        if (stocks.length > 1) throw wholesaleError('Ombor qoldig‘i takrorlangan.', 409);
+        const stockUnit = stocks.length ? stocks[0].unit : (product.production_unit || 'piece');
+        if (!['piece', 'sheet'].includes(stockUnit)) throw wholesaleError('Ombor birligi noto‘g‘ri.', 409);
+        if (quote.unit === 'piece' && stockUnit !== 'piece') throw wholesaleError('Dona mahsulotining ombor birligi dona bo‘lishi kerak.', 409);
+        return { product_id: product.id, product_name: product.name, ...quote, stock_unit: stockUnit,
+          stock_quantity: quote.quantity * (stockUnit === 'piece' ? quote.conversion_factor : 1) };
+      });
+      const total = items.reduce((sum, item) => sum + item.total, 0);
+      if (!Number.isSafeInteger(total)) throw wholesaleError('Umumiy summa noto‘g‘ri.');
       const sale = await entities.WholesaleSale.create({ source_id: source.id, source_name: source.name,
-        buyer_type: body.buyer_type, buyer_id: buyerId, buyer_name: buyerName, product_id: product.id, product_name: product.name,
-        ...quote, stock_unit: stockUnit, stock_quantity: stockQuantity, payment_method: body.payment_method, seller_id: user.id, seller_name: userLabel(user), status: 'draft', lock_token: '', lock_until: '' });
+        buyer_type: body.buyer_type, buyer_id: buyerId, buyer_name: buyerName, ...(items.length === 1 ? items[0] : { items, total, completed_line_count: 0 }),
+        payment_method: body.payment_method, seller_id: user.id, seller_name: userLabel(user), status: 'draft', lock_token: '', lock_until: '' });
       return Response.json({ sale: publicSale(sale) });
     }
     return Response.json({ error: 'Noma’lum amal.' }, { status: 400 });
