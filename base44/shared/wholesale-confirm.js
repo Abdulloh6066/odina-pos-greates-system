@@ -1,11 +1,30 @@
 import { wholesaleError } from './wholesale-logic.js';
+import { isProductStockQuantity } from './product-stock-quantity.js';
 
-const getStock = async (entities, sale) => {
+const findStock = async (entities, sale) => {
   const stocks = await entities.ProductStock.filter({ location_id: sale.source_id, product_id: sale.product_id }, 'id', 2);
+  if (!stocks.length) return null;
   if (stocks.length !== 1 || stocks[0].unit !== (sale.stock_unit || 'sheet')) throw wholesaleError('List qoldig‘i topilmadi yoki takrorlangan.', 409);
+  if (!isProductStockQuantity(stocks[0].quantity)) throw wholesaleError('Ombor miqdori noto‘g‘ri.', 409);
   return stocks[0];
 };
 const changed = result => result?.success && Number(result.updated) === 1;
+
+async function ensureWholesaleStock(entities, sale) {
+  if (await findStock(entities, sale)) return;
+  // Two different sales can be the first for the same product. Claim its warehouse row before creating it.
+  const now = Date.now();
+  const claim = await entities.Product.updateMany({
+    id: sale.product_id, $or: [{ wholesale_stock_init_until: { $exists: false } }, { wholesale_stock_init_until: { $lte: now } }],
+  }, { $set: { wholesale_stock_init_until: now + 360000 } });
+  if (await findStock(entities, sale)) return;
+  if (!changed(claim)) throw wholesaleError('Ombor qoldig‘i yaratilmoqda. Shu hujjatni qayta tasdiqlang.', 409);
+  await entities.ProductStock.create({
+    location_id: sale.source_id, location_name: sale.source_name, product_id: sale.product_id,
+    product_name: sale.product_name, unit: sale.stock_unit || 'sheet', quantity: 0,
+    updated_at: new Date().toISOString(), updated_by: sale.seller_id, updated_by_name: sale.seller_name,
+  });
+}
 
 export async function confirmWholesale(entities, sale) {
   if (sale.status === 'completed') return sale;
@@ -13,8 +32,7 @@ export async function confirmWholesale(entities, sale) {
   if (sale.lock_token && Date.parse(sale.lock_until) > Date.now()) throw wholesaleError('Savdo tekshirilmoqda. Qayta pul olmang; bir necha daqiqadan keyin shu hujjatni qayta tekshiring.', 409);
   const stockQuantity = sale.stock_quantity ?? sale.quantity;
   if (!Number.isFinite(stockQuantity) || stockQuantity <= 0) throw wholesaleError('Ombor miqdori noto‘g‘ri.', 409);
-  let stock = await getStock(entities, sale);
-  if (!stock.wholesale_applied?.includes(sale.id) && Number(stock.quantity) < stockQuantity) throw wholesaleError('Omborda yetarli list qolmagan.', 409);
+  await ensureWholesaleStock(entities, sale);
   const token = crypto.randomUUID();
   const lockFilter = { id: sale.id, status: sale.status, ...(sale.lock_token ? { lock_token: sale.lock_token, lock_until: sale.lock_until } : { lock_token: { $in: ['', null] } }) };
   const acquired = await entities.WholesaleSale.updateMany(lockFilter, { $set: { status: 'processing', lock_token: token, lock_until: new Date(Date.now() + 360000).toISOString() } });
@@ -27,10 +45,11 @@ export async function confirmWholesale(entities, sale) {
   // The lease exceeds the platform request lifetime. On uncertain writes it is NOT released early.
   // A later attempt resumes the same document and its atomic stock marker, never a new sale.
   for (let pass = 0; pass < 4; pass++) {
-    stock = await getStock(entities, sale);
+    const stock = await findStock(entities, sale);
+    if (!stock) throw wholesaleError('Ombor qoldig‘i topilmadi.', 409);
     if (stock.wholesale_applied?.includes(sale.id)) break;
     const before = Number(stock.quantity), after = before - stockQuantity;
-    if (after < 0) throw wholesaleError('Qoldiq boshqa savdoda o‘zgargan. Shu hujjatni keyin qayta tekshiring.', 409);
+    if (!isProductStockQuantity(after)) throw wholesaleError('Ombor miqdori noto‘g‘ri.', 409);
     await patch({ stock_id: stock.id, balance_before: before, balance_after: after });
     const result = await entities.ProductStock.updateMany({ id: stock.id, quantity: before, wholesale_applied: { $ne: sale.id } }, {
       $inc: { quantity: -stockQuantity }, $push: { wholesale_applied: sale.id },
@@ -38,8 +57,8 @@ export async function confirmWholesale(entities, sale) {
     });
     if (changed(result)) break;
   }
-  stock = await getStock(entities, sale);
-  if (!stock.wholesale_applied?.includes(sale.id)) throw wholesaleError('Qoldiqni tasdiqlab bo‘lmadi. Shu hujjatni qayta tekshiring.', 409);
+  const stock = await findStock(entities, sale);
+  if (!stock?.wholesale_applied?.includes(sale.id)) throw wholesaleError('Qoldiqni tasdiqlab bo‘lmadi. Shu hujjatni qayta tekshiring.', 409);
   const now = sale.sold_at || new Date().toISOString();
   await patch({ sold_at: now });
   const movementNumber = `WS-${sale.id}`;

@@ -1,6 +1,10 @@
 {
   "name": "Product",
   "properties": {
+    "wholesale_stock_init_until": {
+      "type": "number",
+      "description": "Expiry of the first-stock creation claim for the production warehouse."
+    },
     "available_shop_ids": {
       "type": "array",
       "items": {

@@ -12,6 +12,6 @@ export default function WholesaleCatalog({ products, onSell, loading }) {
       <div className="min-w-0"><h2 className="font-body text-base font-semibold">{product.name}</h2><p className="text-sm text-muted-foreground">{product.list_ready ? (product.wholesale_unit === 'piece' ? `Qoldiq: ${product.stock_quantity} dona` : `Qoldiq: ${Number(product.stock_quantity.toFixed(3))} list · 1 list = ${product.pieces_per_sheet} dona`) : 'List hisobi sozlanmagan'}</p></div>
     </div>
     <div className="flex items-center justify-between gap-2"><p className="font-semibold">{product.unit_price > 0 ? `${formatUZS(product.unit_price)} / ${product.wholesale_unit === 'piece' ? 'dona' : 'list'}` : 'List narxi belgilanmagan'}</p>
-      <Button onClick={() => onSell(product)} disabled={!product.list_ready || !(product.unit_price > 0) || product.stock_quantity < (product.wholesale_unit === 'piece' ? 1 : 0.5)}>Sotish</Button></div>
+      <Button onClick={() => onSell(product)} disabled={!product.list_ready || !(product.unit_price > 0)}>Sotish</Button></div>
   </article>)}</div>;
 }

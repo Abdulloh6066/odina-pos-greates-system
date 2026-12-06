@@ -147,9 +147,60 @@ test('cashier cannot sell and production staff cannot choose another source', as
     assert.equal(r.status, 403); assert.equal(f.calls.length, 0);
   }
 });
-test('insufficient stock prevents confirmation with no deduction', async () => {
-  const f = memoryBackend(seed()), sale = await prepare(f);
+test('sales from zero or negative stock deduct once and preserve the signed movement', async () => {
+  const f = memoryBackend(seed());
   f.db.ProductStock[0].quantity = 0;
-  assert.equal((await confirm(f, sale)).status, 409);
-  assert.equal(f.db.WholesaleSale[0].status, 'draft');
+  for (const before of [0, -0.5]) {
+    const sale = await prepare(f);
+    assert.equal((await confirm(f, sale)).status, 200);
+    assert.equal((await confirm(f, sale)).status, 200);
+    assert.equal(f.db.ProductStock[0].quantity, before - 0.5);
+    assert.equal(f.db.StockMovement.at(-1).balance_before, before);
+    assert.equal(f.db.StockMovement.at(-1).balance_after, before - 0.5);
+  }
+  assert.equal(f.db.StockMovement.length, 2);
+});
+
+test('first warehouse sale uses the configured stock unit and leaves drafts stock-neutral', async () => {
+  const data = seed();
+  data.ProductStock = [];
+  data.Product[0].production_unit = 'piece';
+  const f = memoryBackend(data);
+  const sale = await prepare(f, { buyer_type: 'branch', buyer_id: 'branch' });
+  assert.equal(f.db.ProductStock.length, 0);
+  assert.equal((await confirm(f, sale)).status, 200);
+  assert.equal((await confirm(f, sale)).status, 200);
+  assert.equal(f.db.ProductStock.length, 1);
+  assert.equal(f.db.ProductStock[0].unit, 'piece');
+  assert.equal(f.db.ProductStock[0].quantity, -10);
+  assert.equal(f.db.StockTransfer.length, 1);
+  assert.equal(f.db.StockTransfer[0].received_quantity, 10);
+});
+
+test('two first sales of the same product share one warehouse balance', async () => {
+  const data = seed();
+  data.ProductStock = [];
+  const f = memoryBackend(data);
+  const sales = [await prepare(f), await prepare(f)];
+  const results = await Promise.all(sales.map(s => confirm(f, s)));
+  for (let i = 0; i < sales.length; i++) {
+    if (results[i].status !== 200) assert.equal((await confirm(f, sales[i])).status, 200);
+  }
+  assert.equal(f.db.ProductStock.length, 1);
+  assert.equal(f.db.ProductStock[0].quantity, -1);
+  assert.equal(f.db.StockMovement.length, 2);
+});
+
+test('a partial balance can be oversold and later stock credits offset the deficit', async () => {
+  const f = memoryBackend(seed());
+  f.db.ProductStock[0].quantity = 0.5;
+  const sale = await prepare(f, { quantity: 2 });
+  assert.equal((await confirm(f, sale)).status, 200);
+  assert.equal(f.db.ProductStock[0].quantity, -1.5);
+  const receipt = await f.invoke('base44/functions/warehouse-stock/entry.ts', {
+    action: 'adjust_stock', item_kind: 'product', item_id: 'cake',
+    location_id: sale.source_id, quantity_change: 1, movement_type: 'adjustment', reason: 'Kirim',
+  });
+  assert.equal(receipt.status, 200, JSON.stringify(receipt.data));
+  assert.equal(f.db.ProductStock[0].quantity, -0.5);
 });

@@ -89,11 +89,11 @@ export default async function(req) {
       }
       if (!buyerName || buyerName.length > 120) throw wholesaleError('Do‘kon nomini kiriting (120 belgigacha).');
       const stocks = await entities.ProductStock.filter({ location_id: source.id, product_id: product.id }, 'id', 2);
-      if (stocks.length !== 1 || !['piece', 'sheet'].includes(stocks[0].unit)) throw wholesaleError('Ombor qoldig‘i topilmadi.', 409);
-      const stockUnit = stocks[0].unit;
+      if (stocks.length > 1) throw wholesaleError('Ombor qoldig‘i takrorlangan.', 409);
+      const stockUnit = stocks.length ? stocks[0].unit : (product.production_unit || 'piece');
+      if (!['piece', 'sheet'].includes(stockUnit)) throw wholesaleError('Ombor birligi noto‘g‘ri.', 409);
       if (quote.unit === 'piece' && stockUnit !== 'piece') throw wholesaleError('Dona mahsulotining ombor birligi dona bo‘lishi kerak.', 409);
       const stockQuantity = quote.quantity * (stockUnit === 'piece' ? quote.conversion_factor : 1);
-      if (Number(stocks[0].quantity) < stockQuantity) throw wholesaleError('Omborda yetarli mahsulot yo‘q.', 409);
       const sale = await entities.WholesaleSale.create({ source_id: source.id, source_name: source.name,
         buyer_type: body.buyer_type, buyer_id: buyerId, buyer_name: buyerName, product_id: product.id, product_name: product.name,
         ...quote, stock_unit: stockUnit, stock_quantity: stockQuantity, payment_method: body.payment_method, seller_id: user.id, seller_name: userLabel(user), status: 'draft', lock_token: '', lock_until: '' });
