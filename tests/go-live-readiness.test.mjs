@@ -11,42 +11,59 @@ const read = (path) => readFileSync(path, 'utf8');
 function mockArchiveHandlers(overrides = {}) {
   const calls = [];
   const entities = Object.fromEntries(BACKUP_ENTITIES.map((name) => [name, {
-    list: async (sort, limit, skip) => {
-      calls.push({ name, sort, limit, skip });
-      const records = overrides[name] || [];
-      return records.slice(skip, skip + limit);
+    filter: async (query, sort, limit, skip, fields) => {
+      calls.push({ name, query, sort, limit, skip, fields });
+      assert.equal(sort, 'id');
+      assert.equal(skip, 0);
+      return (overrides[name] || []).filter((row) => (!query.id || row.id > query.id.$gt)
+        && (!row.created_date || row.created_date <= query.created_date.$lte)).slice(0, limit);
     },
   }]));
   return { entities, calls };
 }
 
 test('read-only backup includes business and finance ledgers, excludes credentials and secret-bearing entities', () => {
-  for (const name of ['Product', 'ProductStock', 'IngredientStock', 'Sale', 'SaleItem', 'Payment', 'OrderPayment', 'Shift', 'StockMovement', 'BudgetTransaction', 'CustomerOrder', 'SupplierReceipt']) {
+  for (const name of ['Product', 'ProductStock', 'IngredientStock', 'Sale', 'SaleItem', 'Payment', 'OrderPayment', 'Shift', 'StockMovement', 'BudgetTransaction', 'CustomerOrder', 'SupplierReceipt', 'WholesaleSale', 'SupplierOpeningDebt', 'IngredientRequisition', 'BudgetExpenseCategory']) {
     assert.ok(BACKUP_ENTITIES.includes(name), name);
   }
-  for (const name of ['User', 'SecuritySettings', 'PendingStaffInvite', 'TelegramControl', 'TelegramDelivery', 'TelegramReportAccess', 'DiscountCode']) {
+  for (const name of ['SecuritySettings', 'PendingStaffInvite', 'TelegramControl', 'TelegramDelivery', 'TelegramReportAccess', 'TelegramOrderBotState']) {
     assert.ok(!BACKUP_ENTITIES.includes(name), name);
   }
+  assert.match(read('src/pages/DailyExport.jsx'), /<BusinessBackupPanel user=\{user\}/);
   const panel = read('src/components/security/BusinessBackupPanel.jsx');
   assert.match(panel, /user\?\.role !== 'admin'/);
   assert.doesNotMatch(panel, /asServiceRole|entities\.\w+\.(create|update|delete)/);
   assert.match(read('src/pages/Security.jsx'), /<BusinessBackupPanel user=\{user\}/);
 });
 
-test('backup paginates full 500-row boundaries and never writes entities', async () => {
-  const products = Array.from({ length: 503 }, (_, i) => ({ id: `product-${i}`, name: `Cake ${i}` }));
-  const { entities, calls } = mockArchiveHandlers({ Product: products, Sale: [{ id: 'sale-1', total: 40000 }] });
-  const result = await collectBusinessBackup(entities, { generatedAt: '2026-09-18T15:00:00.000Z' });
-  assert.equal(result.records.Product.length, 503);
-  assert.equal(result.counts.Sale, 1);
-  assert.deepEqual(calls.filter(({ name }) => name === 'Product').map(({ skip }) => skip), [0, 500]);
+test('download contains large and empty ledgers, projected business fields and only rows created by the start time', async () => {
+  const sales = Array.from({ length: 10503 }, (_, i) => ({ id: String(i).padStart(6, '0'), total: 40000 }));
+  const generatedAt = '2026-09-18T15:00:00.000Z';
+  const { entities, calls } = mockArchiveHandlers({
+    Sale: [...sales, { id: 'later', created_date: '2026-09-18T15:00:01.000Z' }],
+    User: [{ id: 'u1', shop_id: 's1', password: 'private', email: 'private', data: { secret: 'private' } }],
+    DiscountCode: [{ id: 'd1', usage_count: 1, code: 'private' }],
+    WholesaleSale: [{ id: 'w1', lock_token: 'private', items: [{ product_id: 'p1' }] }],
+  });
+  const download = await collectBusinessBackup(entities, { generatedAt });
+  const json = await download.blob.text();
+  const result = JSON.parse(json);
+  assert.deepEqual(result.records.Sale, sales);
+  assert.equal(result.counts.Sale, 10503);
+  assert.equal(download.total, 10506);
   assert.deepEqual(Object.keys(result.records), [...BACKUP_ENTITIES]);
-  assert.equal(result.generated_at, '2026-09-18T15:00:00.000Z');
+  assert.deepEqual(result.records.Refund, []);
+  assert.deepEqual(result.records.WholesaleSale[0].items, [{ product_id: 'p1' }]);
+  assert.equal(result.records.User[0].shop_id, 's1');
+  assert.equal(result.records.DiscountCode[0].usage_count, 1);
+  assert.ok(!json.includes('private'));
+  assert.ok(!calls.find((call) => call.name === 'User').fields.includes('email'));
+  assert.equal(result.generated_at, generatedAt);
 });
 
 test('backup fails closed when an entity fails or records repeat; no partial file is generated', async () => {
   const { entities } = mockArchiveHandlers();
-  entities.Payment.list = async () => { throw new Error('Read denied'); };
+  entities.Payment.filter = async () => { throw new Error('Read denied'); };
   await assert.rejects(() => collectBusinessBackup(entities), /Read denied/);
   const duplicates = mockArchiveHandlers({ Product: [{ id: 'duplicate' }, { id: 'duplicate' }] });
   await assert.rejects(() => collectBusinessBackup(duplicates.entities), /takrorlandi/);

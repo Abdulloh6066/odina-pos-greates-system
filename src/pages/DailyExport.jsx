@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { base44 } from '@/api/base44Client';
 import { loadExportHistory } from '@/lib/operational-config';
 import { useAuth } from '@/lib/AuthContext';
+import BusinessBackupPanel from '@/components/security/BusinessBackupPanel';
 import PageHeader from '@/components/PageHeader';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -194,6 +195,8 @@ export default function DailyExport() {
   return (
     <div className="odina-page odina-workbench odina-operations odina-daily-export p-5 sm:p-8 max-w-[1500px] mx-auto space-y-6">
       <PageHeader title="Kunlik eksport" eyebrow="HISOBOTLARNI YETKAZISH" icon={FileSpreadsheet} subtitle="Kassa savdosi, buyurtma to‘lovlari va olingan pul — Google Sheets, email va CSV" />
+
+      <BusinessBackupPanel user={user} />
 
       {/* Config */}
       {isAdmin && (
