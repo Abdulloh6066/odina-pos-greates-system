@@ -162,7 +162,7 @@ export default async function (req) {
 
     const expenses = activity.expenses.filter((m: any) => EXPENSE_CATEGORIES.has(m.expense_category));
     const cashflow = computeShopReport(activity.sales, activity.itemsBySale, {
-      refunds: activity.refunds, orderPayments: activity.orderPayments, expenses: activity.expenses, allSales: activity.allSales,
+      refunds: activity.refunds, orderPayments: activity.orderPayments, qarzPayments: activity.qarzPayments, expenses: activity.expenses, allSales: activity.allSales,
     });
     const expensesTotal = Math.round(expenses.reduce((s: number, m: any) => s + num(m.amount), 0));
 
@@ -177,6 +177,7 @@ export default async function (req) {
       expenses: expensesTotal,
       net_profit: grossProfit - expensesTotal,
       order_payment_total: cashflow.orderPayments,
+      qarz_collected_total: cashflow.qarzCollected,
       collections_total: cashflow.collections,
       incomplete_sale_count: incompleteSaleCount,
     };

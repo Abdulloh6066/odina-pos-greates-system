@@ -112,6 +112,7 @@ export function renderPrivateReport(plan: ReportPlan, allShops: Shop[], sales: a
       allSales: originalSales,
       refunds: activity.refunds?.filter((r: any) => r.shop_id === shop.id && withinPeriod(r.created_at || r.created_date)),
       orderPayments: (activity.orderPayments || []).filter((r: any) => r.shop_id === shop.id && withinPeriod(r.paid_at)),
+      qarzPayments: (activity.qarzPayments || []).filter((r: any) => r.shop_id === shop.id && withinPeriod(r.posted_at)),
       expenses: (activity.expenses || []).filter((r: any) => r.shop_id === shop.id && withinPeriod(r.created_at || r.created_date)),
     });
     lines.push("", `🏪 ${clean(shop.name)}`, `Tushum: ${uzs(metrics.collections)}`,

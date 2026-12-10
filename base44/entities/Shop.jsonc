@@ -1,6 +1,7 @@
 {
   "name": "Shop",
   "properties": {
+    "qarz_enabled": { "type": "boolean", "default": false },
     "pos_product_order": {
       "type": "array",
       "items": {

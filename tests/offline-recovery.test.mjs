@@ -331,7 +331,7 @@ test('the actual POS checkout preserves its delivery marker in both the offline 
 test('unknown local storage state cannot be mistaken for an empty queue when closing a shift', async () => {
   const alerts = [], calls = [];
   const source = readFileSync('src/pages/POS.jsx', 'utf8');
-  const ctx = { posScopeReadOnly: false, offlineStorageError: 'Read failed', isOnline: true, navigator: { onLine: true },
+  const ctx = { posScopeReadOnly: false, qarzCheckoutPending: null, offlineStorageError: 'Read failed', isOnline: true, navigator: { onLine: true },
     closingShiftRef: { current: false }, shiftToClose: { id: 'shift' }, offlineSales: [],
     odinaAlert: async message => alerts.push(message), base44: { functions: { invoke: async () => calls.push('write') } } };
   vm.runInNewContext(declaration(source, 'requestCloseShift') + '\n' + declaration(source, 'closeShift') + '\nglobalThis.api={requestCloseShift, closeShift};', ctx);
@@ -339,3 +339,14 @@ test('unknown local storage state cannot be mistaken for an empty queue when clo
   assert.equal(calls.length, 0); assert.equal(alerts.length, 2);
 });
 
+
+test('a durable pending Qarz checkout blocks the shift-close dialog', async () => {
+  const alerts = [];
+  const source = readFileSync('src/pages/POS.jsx', 'utf8');
+  const ctx = { posScopeReadOnly: false, qarzCheckoutPending: { idempotency_key:'saved-test' },
+    odinaAlert: async message => alerts.push(message) };
+  vm.runInNewContext(declaration(source, 'requestCloseShift') + '\nglobalThis.runClose = requestCloseShift;', ctx);
+  await ctx.runClose();
+  assert.equal(alerts.length, 1);
+  assert.match(alerts[0], /Qarz/);
+});

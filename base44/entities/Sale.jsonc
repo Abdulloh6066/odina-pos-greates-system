@@ -2,6 +2,10 @@
   "name": "Sale",
   "type": "object",
   "properties": {
+    "qarz_amount_at_sale": { "type": "integer", "minimum": 0 },
+    "qarz_balance": { "type": "integer", "minimum": 0 },
+    "qarz_pending_operation": { "type": "string" },
+    "qarz_payment_journal": { "type": "string" },
     "sale_number": {
       "type": "string"
     },

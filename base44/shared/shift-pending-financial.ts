@@ -4,6 +4,7 @@ export function pendingFinancialCloseGuard(shift: any) {
   for (const [field, stateField, finished] of [
     ["supplier_payment_operations_json", "status", ["completed", "reversed"]],
     ["order_payment_operations_json", "state", ["applied"]],
+    ["qarz_payment_journal", "status", ["completed", "rejected"]],
   ] as const) {
     let journal;
     try {

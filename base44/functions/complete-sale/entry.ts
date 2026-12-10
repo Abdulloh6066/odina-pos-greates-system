@@ -1,9 +1,11 @@
+import { postQarzRepayment } from "../../shared/qarz-posting.js";
 // base44/shared/shift-pending-financial.ts
 function pendingFinancialCloseGuard(shift) {
   const predicate2 = {};
   for (const [field, stateField, finished] of [
     ["supplier_payment_operations_json", "status", ["completed", "reversed"]],
-    ["order_payment_operations_json", "state", ["applied"]]
+    ["order_payment_operations_json", "state", ["applied"]],
+    ["qarz_payment_journal", "status", ["completed", "rejected"]]
   ]) {
     let journal2;
     try {
@@ -1962,6 +1964,7 @@ function canonicalSaleRequest(body) {
     ...body?.rounding_total !== void 0 && body?.rounding_total !== null ? { rounding_total: body.rounding_total } : {},
     ...body?.manual_discount_amount !== void 0 && body?.manual_discount_amount !== null ? { manual_discount_amount: body.manual_discount_amount } : {},
     payments,
+    ...body?.qarz_customer_id ? { qarz_customer_id: String(body.qarz_customer_id) } : {},
     recorded_at: String(body?.recorded_at || "")
   });
 }
@@ -2623,6 +2626,22 @@ async function entry_default(req) {
       }
       return Response.json({ shortages, ingredient_shortages: ingredientPrep2.shortages, allow_negative_stock: allowNegativeStock2 });
     }
+    if (action === "qarz_open" || action === "qarz_repay") {
+      const shift = await service.entities.Shift.get(String(body?.shift_id || ""));
+      if (!shift || shift.user_id !== user.id || (user.role !== "admin" && shift.shop_id !== user.shop_id)) {
+        return Response.json({ error: "O‘z kassangiz smenasini tanlang." }, { status: 403 });
+      }
+      if (action === "qarz_repay") {
+        const operation = await postQarzRepayment(service, user, body);
+        return Response.json({ operation, shift: await service.entities.Shift.get(shift.id) });
+      }
+      const customerId = String(body?.customer_id || "");
+      if (!customerId || shift.status !== "open") return Response.json({ error: "Mijoz va ochiq smena kerak." }, { status: 400 });
+      const rows = await service.entities.Sale.filter({
+        customer_id: customerId, shop_id: shift.shop_id, status: "completed", qarz_balance: { $gt: 0 },
+      }, "sold_at", 100);
+      return Response.json({ debts: rows.map(({ id, sale_number, sold_at, qarz_balance }) => ({ id, sale_number, sold_at, qarz_balance })) });
+    }
     if (action === "refund_sale") {
       if (!["admin", "manager"].includes(user.role)) {
         return Response.json({ error: "Savdoni qaytarishga ruxsat yo\u2018q." }, { status: 403 });
@@ -2649,7 +2668,20 @@ async function entry_default(req) {
       if (!refundShift) {
         return Response.json({ error: "Qaytarish uchun savdo qilingan do\u2018konda smenani oching." }, { status: 409 });
       }
-      const refundPayments = Array.isArray(original.payments) ? original.payments : [];
+      const qarzRefund = money(original.qarz_amount_at_sale) > 0;
+      if (qarzRefund && original.qarz_pending_operation) {
+        return Response.json({ error: "Avval yakunlanmagan qarz to‘lovini tekshiring." }, { status: 409 });
+      }
+      const repaymentJournal = qarzRefund ? JSON.parse(original.qarz_payment_journal || "{}") : {};
+      const refundPayments = [
+        ...(Array.isArray(original.payments) ? original.payments : []),
+        ...Object.values(repaymentJournal).filter(row => row?.status === "completed")
+          .map(row => ({ method: row.payment_method, amount: row.amount })),
+      ];
+      if (qarzRefund && refundPayments.reduce((sum, p) => sum + money(p.amount), 0)
+          + money(original.qarz_balance) !== money(original.total)) {
+        return Response.json({ error: "Qarz to‘lovlari va qoldig‘ini egasi tekshirishi kerak." }, { status: 409 });
+      }
       const byMethod = (method) => refundPayments.filter((payment) => payment.method === method).reduce((sum, payment) => sum + money(payment.amount), 0);
       const cash = byMethod("cash");
       const uzcard = byMethod("uzcard") + byMethod("bank_card");
@@ -2689,9 +2721,14 @@ async function entry_default(req) {
           created_at: now
         });
         const saleClaim = await service.entities.Sale.updateMany(
-          { id: original.id, status: "completed" },
+          { id: original.id, status: "completed", ...(qarzRefund ? {
+            qarz_balance: original.qarz_balance,
+            qarz_payment_journal: original.qarz_payment_journal === undefined ? { $exists: false } : original.qarz_payment_journal,
+            qarz_pending_operation: original.qarz_pending_operation === undefined ? { $exists: false } : original.qarz_pending_operation,
+          } : {}) },
           { $set: {
             status: "refunded",
+            ...(qarzRefund ? { qarz_balance: 0 } : {}),
             refunded_at: now,
             refunded_by: user.id,
             refund_id: refund.id,
@@ -2703,7 +2740,7 @@ async function entry_default(req) {
         }
         saleClaimed = true;
         const shiftUpdate2 = await service.entities.Shift.updateMany(
-          { id: refundShift.id, status: "open" },
+          { id: refundShift.id, status: "open", ...(cash > 0 ? { expected_cash: { $gte: cash } } : {}) },
           { $inc: {
             cash_sales: -cash,
             uzcard_sales: -uzcard,
@@ -2876,7 +2913,7 @@ async function entry_default(req) {
             await service.entities.Sale.updateMany(
               { id: original.id },
               {
-                $set: { status: "completed" },
+                $set: { status: "completed", ...(qarzRefund ? { qarz_balance: original.qarz_balance } : {}) },
                 $unset: {
                   refunded_at: "",
                   refunded_by: "",
@@ -2907,6 +2944,7 @@ async function entry_default(req) {
     const shiftId = String(body?.shift_id || "");
     const requestedItems = Array.isArray(body?.items) ? body.items : [];
     const requestedPayments = Array.isArray(body?.payments) ? body.payments : [];
+    const qarzCustomerId = String(body?.qarz_customer_id || "").trim();
     const requestedDiscountCode = String(body?.discount_code || "").trim().toUpperCase();
     const roundingRequested = body?.rounding_total !== void 0 && body?.rounding_total !== null;
     const manualRequested = body?.manual_discount_amount !== void 0 && body?.manual_discount_amount !== null;
@@ -3150,17 +3188,30 @@ async function entry_default(req) {
       amount: money(payment?.amount),
       reference: String(payment?.reference || "").trim()
     }));
-    if (total > 0 && normalizedPayments.length === 0) {
+    let qarzCustomer = null;
+    if (qarzCustomerId) {
+      if (receiptShop?.qarz_enabled !== true || !idempotencyKey || tableOrder || hasTable || hasTakeaway
+        || total <= 0 || normalizedPayments.length !== 0) {
+        return Response.json({ error: "Qarz faqat ochiq kassada, mijoz bilan va oldindan to‘lovsiz rasmiylashtiriladi." }, { status: 409 });
+      }
+      qarzCustomer = await service.entities.Customer.get(qarzCustomerId);
+      if (!qarzCustomer || qarzCustomer.id !== qarzCustomerId) {
+        return Response.json({ error: "Mijoz topilmadi." }, { status: 404 });
+      }
+    }
+    if (!qarzCustomer && total > 0 && normalizedPayments.length === 0) {
       return Response.json({ error: "Kamida bitta to\u2018lov usulini kiriting." }, { status: 400 });
     }
     if (normalizedPayments.some((payment) => !PAYMENT_METHODS.has(payment.method) || payment.amount <= 0)) {
       return Response.json({ error: "To\u2018lov usuli yoki summasi noto\u2018g\u2018ri." }, { status: 400 });
     }
     const paidTotal = normalizedPayments.reduce((sum, payment) => sum + payment.amount, 0);
-    if (paidTotal !== total) {
-      return Response.json({
-        error: `To\u2018lovlar savdo summasiga teng bo\u2018lishi kerak. Kutilgan: ${total}, kiritilgan: ${paidTotal}.`
-      }, { status: 400 });
+    if (!qarzCustomer) {
+      if (paidTotal !== total) {
+        return Response.json({
+          error: `To\u2018lovlar savdo summasiga teng bo\u2018lishi kerak. Kutilgan: ${total}, kiritilgan: ${paidTotal}.`
+        }, { status: 400 });
+      }
     }
     const receivedAt = (/* @__PURE__ */ new Date()).toISOString();
     const soldAt = idempotencyKey ? resolveSoldAt(body?.recorded_at, shift, receivedAt) : receivedAt;
@@ -3205,7 +3256,7 @@ async function entry_default(req) {
     const businessDate = tashkentBusinessDate(soldAt);
     const day = businessDate.replaceAll("-", "");
     const saleNumber = saleNumberFor(idempotencyKey, soldAt);
-    const paymentSummary = normalizedPayments.length ? normalizedPayments.map((payment) => payment.method).join(" + ") : "100% chegirma";
+    const paymentSummary = qarzCustomer ? "Qarz" : normalizedPayments.length ? normalizedPayments.map((payment) => payment.method).join(" + ") : "100% chegirma";
     if (idempotencyKey) {
       const claim = await service.entities.Shift.updateMany(
         { id: shift.id, status: "open", sale_request_keys: { $ne: idempotencyKey } },
@@ -3350,6 +3401,12 @@ async function entry_default(req) {
       total,
       payments: normalizedPayments.map(({ method, amount }) => ({ method, amount })),
       payment_methods_summary: paymentSummary,
+      ...(qarzCustomer ? {
+        customer_id: qarzCustomer.id,
+        customer_name_snapshot: [qarzCustomer.first_name, qarzCustomer.last_name].filter(Boolean).join(" "),
+        qarz_amount_at_sale: total,
+        qarz_balance: total,
+      } : {}),
       status: "completed"
     });
     let allocatedDiscount = 0;

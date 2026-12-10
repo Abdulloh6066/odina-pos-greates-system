@@ -2,6 +2,8 @@
   "name": "Shift",
   "type": "object",
   "properties": {
+    "qarz_collected_total": { "type": "integer", "minimum": 0 },
+    "qarz_payment_journal": { "type": "string" },
     "user_id": {
       "type": "string"
     },

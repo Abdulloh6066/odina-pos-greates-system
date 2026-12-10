@@ -16,6 +16,8 @@ export type ReportMetrics = {
   refundTotal: number;
   orderPayments: number;
   orderPaymentCount: number;
+  qarzIssued: number;
+  qarzCollected: number;
   collections: number;
   expenses: number;
   netProfit: number;
@@ -28,11 +30,17 @@ export type ReportMetrics = {
 export function computeShopReport(
   sales: any[],
   saleItemsBySaleId: Map<string, any[]>,
-  options: { refunds?: any[]; orderPayments?: any[]; expenses?: any[]; allSales?: any[] } = {},
+  options: {
+    refunds?: any[]; orderPayments?: any[]; expenses?: any[]; allSales?: any[];
+    // Only posted Qarz repayments from this report's shop and date range.
+    qarzPayments?: any[];
+  } = {},
 ): ReportMetrics {
   const num = (value: unknown) => Number.isFinite(Number(value)) ? Number(value) : 0;
   let grossSales = 0;
   let refundTotal = 0;
+  let qarzIssued = 0;
+  let cashflowRefundTotal = 0;
   let cost = 0;
   let saleCount = 0;
   let unknownCostCount = 0;
@@ -54,6 +62,7 @@ export function computeShopReport(
   for (const sale of sales) {
     if (!["completed", "refunded"].includes(sale.status)) continue;
     grossSales += num(sale.total);
+    qarzIssued += num(sale.qarz_amount_at_sale);
     saleCount++;
     cost += knownCost(sale);
     for (const payment of sale.payments || []) addPayment(String(payment.method || ""), num(payment.amount));
@@ -72,11 +81,19 @@ export function computeShopReport(
     else unknownCostCount++;
     const refundPayments = Array.isArray(refund.payments) ? refund.payments
       : (original?.payments || []).map((p: any) => ({ ...p, amount: num(p.amount) * ratio }));
+    // Qarz returns cancel unpaid debt before returning actual money. The
+    // reversal still reduces revenue by the full returned sale value.
+    cashflowRefundTotal += num(original?.qarz_amount_at_sale) > 0
+      ? refundPayments.reduce((sum: number, p: any) => sum + num(p.amount), 0)
+      : amount;
     for (const payment of refundPayments) addPayment(String(payment.method || ""), -num(payment.amount));
   }
   const orderRows = (options.orderPayments || []).filter(row => row.status === "completed");
   const orderPayments = orderRows.reduce((sum, row) => sum + num(row.amount), 0);
   for (const row of orderRows) addPayment(String(row.payment_method || ""), num(row.amount));
+  const qarzRows = (options.qarzPayments || []).filter(row => row.status === "completed");
+  const qarzCollected = qarzRows.reduce((sum, row) => sum + num(row.amount), 0);
+  for (const row of qarzRows) addPayment(String(row.payment_method || ""), num(row.amount));
   const expenses = (options.expenses || []).filter(row => row.type === "withdrawal"
     && ["shop_expense", "other_expense", "other"].includes(row.expense_category))
     .reduce((sum, row) => sum + num(row.amount), 0);
@@ -86,7 +103,9 @@ export function computeShopReport(
     cash: payments.cash, uzcard: payments.uzcard, humo: payments.humo,
     online: payments.online, bank_transfer: payments.bank_transfer,
     grossSales, refundTotal, orderPayments, orderPaymentCount: orderRows.length,
-    collections: revenue + orderPayments, expenses, netProfit: revenue - cost - expenses, unknownCostCount,
+    qarzIssued, qarzCollected,
+    collections: grossSales - qarzIssued - cashflowRefundTotal + orderPayments + qarzCollected,
+    expenses, netProfit: revenue - cost - expenses, unknownCostCount,
   };
 }
 

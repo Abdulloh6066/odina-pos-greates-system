@@ -26,7 +26,8 @@ export default function ShiftReport({ shift, onAfterPrint }) {
 
   const bankCard = Number(shift.uzcard_sales || 0) + Number(shift.humo_sales || 0);
   const rows = [
-    ['Naqd savdo', formatUZS(shift.cash_sales)],
+    [shift.qarz_collected_total > 0 ? 'Naqd tushum' : 'Naqd savdo', formatUZS(shift.cash_sales)],
+    ...(shift.qarz_collected_total > 0 ? [['Qarz to‘lovi (tushum ichida)', formatUZS(shift.qarz_collected_total)]] : []),
     ['Bank card savdosi', formatUZS(bankCard)],
     ['Online savdo', formatUZS(shift.online_sales)],
     ...(Number(shift.bank_transfer_sales || 0) !== 0

@@ -26,8 +26,10 @@ function savedReceiptPreference() {
   }
 }
 
-export default function PaymentModal({ open, total, onClose, onConfirm, loading, offline = false, fullDiscount = false, discountControls = null, discountPending = false, checking = false, isDelivery = false, attemptKey = '', retryPending = false }) {
+export default function PaymentModal({ open, total, onClose, onConfirm, loading, offline = false, fullDiscount = false, discountControls = null, discountPending = false, checking = false, isDelivery = false, attemptKey = '', retryPending = false, allowQarz = false, renderQarzCustomer }) {
   const [payments, setPayments] = useState([]);
+  const [qarz, setQarz] = useState(false);
+  const [qarzCustomer, setQarzCustomer] = useState(null);
   const [error, setError] = useState('');
   const [showMethodPicker, setShowMethodPicker] = useState(false);
   const [printReceipt, setPrintReceipt] = useState(savedReceiptPreference);
@@ -41,7 +43,7 @@ export default function PaymentModal({ open, total, onClose, onConfirm, loading,
   useEffect(() => {
     const before = previous.current;
     if (open && !before.open && (!attemptKey || attemptKey !== before.attemptKey)) {
-      setPayments([]);
+      setPayments([]); setQarz(false); setQarzCustomer(null);
       setError('');
       setShowMethodPicker(total > 0);
     } else if (open && total !== before.total) {
@@ -109,6 +111,11 @@ export default function PaymentModal({ open, total, onClose, onConfirm, loading,
       onConfirm([], printReceipt);
       return;
     }
+    if (qarz) {
+      if (!allowQarz || !qarzCustomer?.id) { setError('Qarz uchun mijoz va internet kerak.'); return; }
+      onConfirm([], printReceipt, qarzCustomer);
+      return;
+    }
     const valid = payments.filter((p) => Number(p.amount) > 0);
     if (valid.length === 0) { setError('Avval to‘lov usulini tanlang.'); setShowMethodPicker(true); return; }
     const sum = valid.reduce((s, p) => s + Number(p.amount), 0);
@@ -131,13 +138,20 @@ export default function PaymentModal({ open, total, onClose, onConfirm, loading,
         </DialogHeader>
 
         <div className="odina-payment-total rounded-2xl bg-primary/10 px-4 py-3 mb-4 flex items-center justify-between">
-          <span className="text-sm font-medium text-brand-ink">To‘lanadigan jami</span>
+          <span className="text-sm font-medium text-brand-ink">{qarz ? "Qarz summasi" : "To‘lanadigan jami"}</span>
           <span className="font-display text-2xl font-bold text-brand-ink">{formatUZS(total)}</span>
         </div>
 
         {/* Announce the check without adding/removing space above the touch targets. */}
         <span role="status" className="sr-only">{checking ? 'Qoldiq tekshirilmoqda.' : ''}</span>
 
+        {allowQarz && total > 0 && <div className="space-y-2">
+          <Button type="button" variant={qarz ? 'default' : 'outline'} disabled={retryPending || checking || loading}
+            onClick={() => { setQarz(!qarz); setPayments([]); setError(''); setShowMethodPicker(qarz); }}>
+            {qarz ? 'Qarz tanlandi (hozir 0 so‘m)' : 'Qarz'}
+          </Button>
+          {qarz && renderQarzCustomer?.(setQarzCustomer, retryPending || loading)}
+        </div>}
         {discountControls && <div className="odina-payment-adjustments border-b border-border pb-4 mb-1">{discountControls}</div>}
 
         {total <= 0 && fullDiscount && (
@@ -157,7 +171,7 @@ export default function PaymentModal({ open, total, onClose, onConfirm, loading,
 
         <div className={total <= 0 ? 'hidden' : 'space-y-2.5'}>
           {payments.length > 0 && <div className={`odina-payment-column-labels ${payments.length > 1 ? 'odina-payment-split-labels' : ''}`} aria-hidden="true"><span>To‘lov usuli</span><span>Summa (UZS)</span></div>}
-          {payments.map((p, idx) => (
+          {!qarz && payments.map((p, idx) => (
             <div key={idx} className="odina-payment-row flex gap-2 items-center">
               <OdinaSelect
                 value={p.method}
@@ -193,7 +207,7 @@ export default function PaymentModal({ open, total, onClose, onConfirm, loading,
         </div>
 
         <div className={total <= 0 ? 'hidden' : 'mt-3'}>
-          <div className="odina-payment-balance-toolbar flex items-center justify-between text-sm gap-3">
+          <div hidden={qarz} className="odina-payment-balance-toolbar flex items-center justify-between text-sm gap-3">
             <button
               type="button"
               onClick={() => setShowMethodPicker((prev) => !prev)}
@@ -214,7 +228,7 @@ export default function PaymentModal({ open, total, onClose, onConfirm, loading,
             </div>
           </div>
 
-          {showMethodPicker && availableMethods.length > 0 && (
+          {!qarz && showMethodPicker && availableMethods.length > 0 && (
             <div className="odina-payment-method-picker mt-3 rounded-2xl border border-border bg-muted/30 p-3">
               <div className="flex items-center justify-between gap-3 mb-3">
                 <div>
@@ -276,12 +290,12 @@ export default function PaymentModal({ open, total, onClose, onConfirm, loading,
           </Button>
           <Button
             onClick={handleConfirm}
-            disabled={checking || loading || discountPending || (total <= 0 && !fullDiscount) || (total > 0 && payments.length === 0)}
+            disabled={checking || loading || discountPending || (total <= 0 && !fullDiscount) || (total > 0 && (qarz ? !qarzCustomer || !allowQarz : payments.length === 0))}
             className="odina-payment-confirm col-span-2 min-h-11 whitespace-nowrap bg-primary text-primary-foreground hover:bg-primary-strong sm:col-span-1"
           >
             {loading
               ? 'Amalga oshirilmoqda…'
-              : checking ? 'Tekshirilmoqda…' : (offline ? 'Qurilmaga saqlash' : 'Yakunlash')}
+              : checking ? 'Tekshirilmoqda…' : (offline ? 'Qurilmaga saqlash' : qarz ? 'Qarzga sotish' : 'Yakunlash')}
           </Button>
         </div>
       </DialogContent>
